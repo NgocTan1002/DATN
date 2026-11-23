@@ -76,14 +76,17 @@ def reject_test_path(path: Path) -> None:
 
 
 def model_id(entry: dict[str, Any]) -> str:
+    if str(entry.get("family", "")).endswith("-scale2"):
+        return f"scale2-{entry['run_id']}-seed{entry['training_seed']}"
     return f"{entry['run_id']}-seed{entry['training_seed']}"
 
 
 def protocol_sha256(config: dict[str, Any]) -> str:
     # Gate, digest registry và xác nhận vận hành không tham gia digest này:
     # tránh vòng lặp registry_sha256 <-> checksum của config khi mở gate sau này.
-    if config.get("decision") == "D035":
-        keys = (
+    decision = config.get("decision")
+    if decision == "D035":
+        keys: tuple[str, ...] = (
             "decision",
             "required_models",
             "claude_verified",
@@ -93,6 +96,18 @@ def protocol_sha256(config: dict[str, Any]) -> str:
             "pipeline",
             "dev",
             "test",
+        )
+    elif decision == "D036":
+        keys = (
+            "decision",
+            "required_models",
+            "claude_verified",
+            "bootstrap",
+            "conditions_by_family",
+            "pipeline",
+            "dev",
+            "test",
+            "train",
         )
     else:
         keys = ("decision", "required_models", "claude_verified", "bootstrap", "conditions_by_family", "pipeline", "dev", "test")
@@ -136,7 +151,29 @@ def validate_config(config: dict[str, Any]) -> None:
         require(config["pipeline"] == BASE_PIPELINE, "Pipeline khác D032.")
         return
 
-    require(decision == "D035", "Config phải tham chiếu D032 hoặc D035 chính thức.")
+    if decision == "D036":
+        expected = {(family, seed) for family in ("B0-v2-scale2", "X1-scale2") for seed in (2026, 2027, 2028)}
+        specs = config["required_models"]
+        require(
+            len(specs) == 6 and {(x["family"], x["training_seed"]) for x in specs} == expected,
+            "Config phải có đúng 6 mục mô hình-seed D036.",
+        )
+        run_ids = {"B0-v2-scale2": "B0-v2", "X1-scale2": "X1-L8-lr3e-5"}
+        for item in specs:
+            require(item["run_id"] == run_ids[item["family"]], "Run không đúng cấu hình D036.")
+            reject_test_path(Path(item["source_report"]))
+        require(set(config["claude_verified"]).issubset({model_id(x) for x in specs}), "Danh sách Claude kiểm có mục ngoài registry.")
+        require(config["bootstrap"] == {"n_resamples": 1000, "seed": 2026, "confidence": .95}, "Bootstrap khác D036.")
+        require(
+            config["conditions_by_family"] == {"B0-v2-scale2": ["original"], "X1-scale2": ["original"]},
+            "Điều kiện band-limit khác D036.",
+        )
+        require(config["pipeline"] == BASE_PIPELINE, "Pipeline khác D036.")
+        train_cfg = config.get("train")
+        require(isinstance(train_cfg, dict) and train_cfg.get("samples") == 31770, "Cấu hình train scale2 phải có train.samples == 31770.")
+        return
+
+    require(decision == "D035", "Config phải tham chiếu D032, D035 hoặc D036 chính thức.")
     expected = {("X1R", seed) for seed in X1R_SEEDS}
     specs = config["required_models"]
     require(len(specs) == 3 and {(x["family"], x["training_seed"]) for x in specs} == expected,
@@ -161,6 +198,19 @@ def validate_config(config: dict[str, Any]) -> None:
     )
     _validate_x1r_filter(input_condition.get("filter"))
     require(config["pipeline"] == {**BASE_PIPELINE, "input_condition": "lowpass_7k"}, "Pipeline X1R khác D035.")
+
+
+def _checkpoint_path(root: Path, report_path: Path, spec: dict[str, Any], generation: str) -> Path:
+    """Xác định đường dẫn checkpoint best theo family và decision."""
+    family = spec["family"]
+    seed = spec["training_seed"]
+    if family == "B0-v2":
+        return root / "checkpoints" / f"b0_v2_seed{seed}" / generation / "checkpoint.pt"
+    if family == "B0-v2-scale2":
+        return root / "checkpoints" / f"b0_v2_scale2_seed{seed}" / generation / "checkpoint.pt"
+    if family == "X1-scale2":
+        return report_path.parent.parent / "checkpoints" / f"xlsr_scale2_{spec['run_id']}_seed{seed}" / generation / "checkpoint.pt"
+    return report_path.parent.parent / "checkpoints" / f"xlsr_{spec['run_id']}_seed{seed}" / generation / "checkpoint.pt"
 
 
 def build_registry(config: dict[str, Any], root: Path = ROOT) -> dict[str, Any]:
@@ -206,9 +256,15 @@ def build_registry(config: dict[str, Any], root: Path = ROOT) -> dict[str, Any]:
                 and report_ic.get("filter") == config["input_condition"]["filter"],
                 "Identity input_condition không khớp D035: " + entry["model_id"],
             )
-        checkpoint = (root / "checkpoints" / f"b0_v2_seed{spec['training_seed']}" / generation / "checkpoint.pt"
-                      if spec["family"] == "B0-v2" else
-                      report_path.parent.parent / "checkpoints" / f"xlsr_{spec['run_id']}_seed{spec['training_seed']}" / generation / "checkpoint.pt")
+        if decision == "D036":
+            require(report.get("train_samples") == 31770, "Report scale2 phải có train_samples == 31770: " + entry["model_id"])
+            require(
+                report.get("development_samples") == 38777,
+                "Report scale2 phải có development_samples == 38777: " + entry["model_id"],
+            )
+            if spec["family"] == "B0-v2-scale2":
+                require(report.get("decision") == "D036", "Report B0 scale2 phải có decision == D036: " + entry["model_id"])
+        checkpoint = _checkpoint_path(root, report_path, spec, generation)
         reject_test_path(checkpoint)
         dev = best["development"]
         require(math.isfinite(dev["decision_threshold"]) and 0 <= dev["eer"] <= 1, "Metric/threshold best không hợp lệ.")
@@ -217,6 +273,8 @@ def build_registry(config: dict[str, Any], root: Path = ROOT) -> dict[str, Any]:
             source_tree_sha256=(identity or report).get("source_tree_sha256"), identity=identity,
             development_samples=report["development_samples"], reported_checkpoint_sha256=point["checkpoint_sha256"],
             missing_reason="checkpoint" if terminal else "source_not_terminal")
+        if decision == "D036":
+            entry["train_samples"] = report["train_samples"]
         if checkpoint.is_file():
             actual = sha256_file(checkpoint)
             require(actual == point["checkpoint_sha256"], "SHA-256 checkpoint lệch report: " + entry["model_id"])
@@ -237,7 +295,7 @@ def build_registry(config: dict[str, Any], root: Path = ROOT) -> dict[str, Any]:
 def validate_registry(registry: dict[str, Any], config: dict[str, Any], *, complete: bool = False) -> None:
     validate_config(config)
     decision = config["decision"]
-    expected_count = 9 if decision == "D032" else 3
+    expected_count = {"D032": 9, "D035": 3, "D036": 6}[decision]
     require(registry["decision"] == decision and registry["protocol_sha256"] == protocol_sha256(config),
             f"Registry không khớp config {decision}.")
     specs = {model_id(x): x for x in config["required_models"]}
@@ -278,6 +336,24 @@ def write_markdown(path: Path, registry: dict[str, Any]) -> None:
                 f"| {item['model_id']} | {item['status']} | {item['claude_verified']} | "
                 f"{item.get('generation','—')} | {item.get('best_epoch','—')} | "
                 f"{item.get('decision_threshold','—')} | {eer} | {item.get('verification_note','—')} |"
+            )
+    elif registry["decision"] == "D036":
+        lines = [
+            "# Registry phụ scale2 (D036) — snapshot chưa đầy đủ",
+            "",
+            f"Quyết định: D036; complete: {registry['complete']}",
+            "Snapshot UTC: " + registry["snapshot_utc"],
+            "Không phải registry chính thức; không mở cổng test.",
+            "",
+            "| Mục | Trạng thái | Claude kiểm | Generation | Epoch best | Threshold dev | EER dev % |",
+            "|---|---|---|---|---:|---:|---:|",
+        ]
+        for item in registry["entries"]:
+            eer = f"{100*item['dev_eer']:.6f}" if "dev_eer" in item else "—"
+            lines.append(
+                f"| {item['model_id']} | {item['status']} | {item['claude_verified']} | "
+                f"{item.get('generation','—')} | {item.get('best_epoch','—')} | "
+                f"{item.get('decision_threshold','—')} | {eer} |"
             )
     else:
         lines = ["# Registry mô hình v1 — snapshot chưa đầy đủ", "", "Quyết định: D032; complete: " + str(registry["complete"]),
@@ -324,7 +400,7 @@ def write_official_markdown(path: Path, registry: dict[str, Any]) -> None:
     """Ghi .md registry chính thức, header khác bản nháp."""
     write_markdown(path, registry)
     lines = path.read_text(encoding="utf-8").splitlines()
-    name = "X1R (D035)" if registry["decision"] == "D035" else "v1 (D032)"
+    name = {"D035": "X1R (D035)", "D036": "Registry phụ scale2 (D036)"}.get(registry["decision"], "v1 (D032)")
     head = [f"# Registry chính thức — {name}", "",
             f"Đóng băng theo D037 mục 6 lúc {registry['frozen_utc']}; số mục present và Claude kiểm: {len(registry['entries'])}/{len(registry['entries'])}; complete: {registry['complete']}.",
             f"Bản nháp nguồn: `{registry['draft_path']}` (SHA-256 `{registry['draft_sha256']}`).",
@@ -338,30 +414,37 @@ def write_official_markdown(path: Path, registry: dict[str, Any]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=CONFIG)
-    parser.add_argument("--output", type=Path, default=DRAFT)
+    parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--freeze", action="store_true", help="Đóng băng bản nháp thành registry chính thức.")
     parser.add_argument("--draft", type=Path)
     args = parser.parse_args()
     try:
         if args.freeze:
             require(args.draft is not None, "Chế độ --freeze cần --draft.")
+            output_path = args.output if args.output is not None else DRAFT
             config = load_json(args.config)
-            frozen = freeze_registry(config, load_json(args.draft), args.draft)
-            require(args.output.resolve() == (ROOT / config["registry_path"]).resolve(),
+            frozen = freeze_registry(config, load_json(args.draft), args.draft, root=ROOT)
+            require(output_path.resolve() == (ROOT / config["registry_path"]).resolve(),
                     "Registry chính thức phải ghi đúng registry_path của config.")
-            require(not args.output.exists(), "Registry chính thức đã tồn tại; không ghi đè.")
-            atomic_json(args.output, frozen)
-            write_official_markdown(args.output.with_suffix(".md"), frozen)
-            print(json.dumps({"status": "official", "entries": len(frozen["entries"]), "sha256": sha256_file(args.output)}, ensure_ascii=False))
+            require(not output_path.exists(), "Registry chính thức đã tồn tại; không ghi đè.")
+            atomic_json(output_path, frozen)
+            write_official_markdown(output_path.with_suffix(".md"), frozen)
+            print(json.dumps({"status": "official", "entries": len(frozen["entries"]), "sha256": sha256_file(output_path)}, ensure_ascii=False))
             return 0
         forbidden = {
             (ROOT / "reports/model_registry_v1.json").resolve(),
             (ROOT / "reports/model_registry_x1r.json").resolve(),
+            (ROOT / "reports/model_registry_scale2.json").resolve(),
         }
-        require(args.output.resolve() not in forbidden, "T23 không tạo registry chính thức.")
-        registry = build_registry(load_json(args.config))
-        atomic_json(args.output, registry)
-        write_markdown(args.output.with_suffix(".md"), registry)
+        if args.output is not None:
+            require(args.output.resolve() not in forbidden, "T23 không tạo registry chính thức.")
+        config = load_json(args.config)
+        default_name = "reports/model_registry_scale2_draft.json" if config.get("decision") == "D036" else "reports/model_registry_v1_draft.json"
+        output_path = args.output if args.output is not None else (ROOT / default_name)
+        require(output_path.resolve() not in forbidden, "T23 không tạo registry chính thức.")
+        registry = build_registry(config, root=ROOT)
+        atomic_json(output_path, registry)
+        write_markdown(output_path.with_suffix(".md"), registry)
         print(json.dumps({"status": "draft", "complete": registry["complete"], "entries": len(registry["entries"])}, ensure_ascii=False))
         return 0
     except Exception as exc:

@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "decision": "D036",
+  "test_gate_open": false,
+  "registry_path": "reports/model_registry_scale2.json",
+  "registry_sha256": "28aa486e51c72e8c74aff88d77d5db2b438ca87ece77c0aa35a5bab0aab06788",
+  "required_models": [
+    {
+      "family": "B0-v2-scale2",
+      "run_id": "B0-v2",
+      "training_seed": 2026,
+      "source_report": "reports/b0_v2_scale2_seed2026.json"
+    },
+    {
+      "family": "B0-v2-scale2",
+      "run_id": "B0-v2",
+      "training_seed": 2027,
+      "source_report": "reports/b0_v2_scale2_seed2027.json"
+    },
+    {
+      "family": "B0-v2-scale2",
+      "run_id": "B0-v2",
+      "training_seed": 2028,
+      "source_report": "reports/b0_v2_scale2_seed2028.json"
+    },
+    {
+      "family": "X1-scale2",
+      "run_id": "X1-L8-lr3e-5",
+      "training_seed": 2026,
+      "source_report": "kaggle_outputs/xlsr-d036-scale2-pair-s2-v1/reports/xlsr_scale2_X1-L8-lr3e-5_seed2026.json"
+    },
+    {
+      "family": "X1-scale2",
+      "run_id": "X1-L8-lr3e-5",
+      "training_seed": 2027,
+      "source_report": "kaggle_outputs/xlsr-d036-scale2-s3-seed2027-v1/reports/xlsr_scale2_X1-L8-lr3e-5_seed2027.json"
+    },
+    {
+      "family": "X1-scale2",
+      "run_id": "X1-L8-lr3e-5",
+      "training_seed": 2028,
+      "source_report": "kaggle_outputs/xlsr-d036-scale2-pair-s2-v1/reports/xlsr_scale2_X1-L8-lr3e-5_seed2028.json"
+    }
+  ],
+  "claude_verified": [
+    "scale2-B0-v2-seed2026",
+    "scale2-B0-v2-seed2027",
+    "scale2-B0-v2-seed2028",
+    "scale2-X1-L8-lr3e-5-seed2026",
+    "scale2-X1-L8-lr3e-5-seed2027",
+    "scale2-X1-L8-lr3e-5-seed2028"
+  ],
+  "bootstrap": {
+    "n_resamples": 1000,
+    "seed": 2026,
+    "confidence": 0.95
+  },
+  "conditions_by_family": {
+    "B0-v2-scale2": [
+      "original"
+    ],
+    "X1-scale2": [
+      "original"
+    ]
+  },
+  "pipeline": {
+    "amplitude_policy": "peak",
+    "sample_rate": 16000,
+    "segment_samples": 64000,
+    "evaluation_crop": "center",
+    "xlsr_normalization": "processor_zero_mean_unit_variance"
+  },
+  "dev": {
+    "manifest": "data/manifests/closed_dev_full_v1.csv",
+    "manifest_sha256": "a79f1bb2595bc46b08ce30b8652234b1858cc26e558e2ccd33632435df1a5360",
+    "artifact": "data/processed/packed/closed_dev_full_v1",
+    "samples": 38777,
+    "shards": 186
+  },
+  "test": {
+    "manifest": "data/manifests/closed_test_full_v1.csv",
+    "manifest_sha256": "0a7a70bc8ededdd83e5f6df06580fc954c6f2da848366e37bc265331ca17d266",
+    "artifact": "data/processed/packed/closed_test_full_v1",
+    "samples": 30698
+  },
+  "train": {
+    "manifest": "data/manifests/development_scale2_v1.csv",
+    "manifest_sha256": "6533fced4b3a25ebab9f037a62d34774b44c2fa1f00d17040fd815bd17fa51a3",
+    "samples": 31770
+  },
+  "t22_report": "reports/shortcut_probe_dev_x1_final.json",
+  "locks_dir": ".cache/test_once_scale2",
+  "pre_test_checks": {
+    "entrypoint_dev_claude_verified": false,
+    "bootstrap_dev_claude_verified": false,
+    "t22_claude_verified": false,
+    "test_dataset_inventory_checked": false
+  }
+}

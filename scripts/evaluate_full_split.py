@@ -44,12 +44,28 @@ from src.models.lfcc_lcnn import build_lcnn_from_config, build_lfcc_transform, l
 from src.models.xlsr import XLSRBinaryClassifier, load_xlsr_backbone
 
 X1R_DRAFT = ROOT / "reports/model_registry_x1r_draft.json"
+SCALE2_DRAFT = ROOT / "reports/model_registry_scale2_draft.json"
+BASE_FAMILY_BY_FAMILY: dict[str, str] = {"B0-v2-scale2": "B0-v2", "X1-scale2": "X1"}
 PRE_TEST_CHECKS = (
     "entrypoint_dev_claude_verified",
     "bootstrap_dev_claude_verified",
     "t22_claude_verified",
     "test_dataset_inventory_checked",
 )
+
+
+def base_family(family: str) -> str:
+    """Ánh xạ họ scale2 về họ kiến trúc gốc để dùng chung nạp mô hình, thiết bị và tiêu chí."""
+    return BASE_FAMILY_BY_FAMILY.get(family, family)
+
+
+def _allowed_families(decision: str) -> set[str]:
+    """Tập họ mô hình hợp lệ theo quyết định của cấu hình."""
+    if decision == "D035":
+        return {"X1R"}
+    if decision == "D036":
+        return {"B0-v2-scale2", "X1-scale2"}
+    return {"B0-v2", "X0", "X1"}
 
 
 def verify_lowpass_7k_filter(config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -78,11 +94,12 @@ def authorize_test(config: dict[str, Any], selected_ids: list[str], root: Path =
     validate_registry(registry, config, complete=True)
     require(bool(selected_ids) and len(set(selected_ids)) == len(selected_ids) and
             set(selected_ids).issubset({x["model_id"] for x in registry["entries"]}), "Danh sách mục chấm test không hợp lệ.")
-    if decision == "D035":
+    if decision in ("D035", "D036"):
+        label = "X1R" if decision == "D035" else "scale2"
         d032_path = root / "configs/test_evaluation.json"
-        require(d032_path.is_file(), "Thiếu cấu hình D032 để kiểm cổng test X1R.")
+        require(d032_path.is_file(), f"Thiếu cấu hình D032 để kiểm cổng test {label}.")
         d032_config = load_json(d032_path)
-        require(d032_config.get("decision") == "D032", "Cấu hình kiểm cổng X1R phải là D032.")
+        require(d032_config.get("decision") == "D032", f"Cấu hình kiểm cổng {label} phải là D032.")
         validate_config(d032_config)
         require(d032_config.get("test_gate_open") is True, "Cổng test D032 đang đóng; không mở dữ liệu test.")
         require(all(d032_config.get("pre_test_checks", {}).get(key) is True for key in PRE_TEST_CHECKS),
@@ -145,7 +162,8 @@ def reproduction(records: list[dict[str, Any]], reference: dict[str, dict[str, A
     current = [r["score"] for r in records]
     flips = np.asarray(current) >= threshold
     flips ^= np.asarray(saved) >= threshold
-    if family == "B0-v2":
+    bf = base_family(family)
+    if bf == "B0-v2":
         delta = np.abs(np.asarray(current) - saved)
         return {"passed": bool(delta.max() <= 1e-5 and not flips.any()), "samples": len(records),
                 "max_abs_probability_difference": float(delta.max()), "decision_flips": int(flips.sum())}
@@ -153,7 +171,7 @@ def reproduction(records: list[dict[str, Any]], reference: dict[str, dict[str, A
     old_logits = shared.stable_logit(saved_f64)
     delta = np.abs(np.asarray([r["raw_logit"] for r in records], dtype=np.float64) - old_logits)
     distances = np.abs(old_logits - shared.stable_logit([threshold])[0])
-    if family == "X1R":
+    if bf == "X1R":
         require(bool((saved_f64.astype(np.float32).astype(np.float64) == saved_f64).all()),
                 "Score tham chiếu X1R không biểu diễn chính xác bằng float32; dừng D034.")
         probabilities = saved_f64.astype(np.float32)
@@ -220,7 +238,8 @@ class Models:
 
     def load(self, name: str) -> torch.nn.Module:
         item = self.entries[name]
-        require(item["family"] != "B0-v2" or self.device == "cpu", "B0-v2 chỉ được chấm trên CPU (D037 mục 3).")
+        bf = base_family(item["family"])
+        require(bf != "B0-v2" or self.device == "cpu", "B0-v2 chỉ được chấm trên CPU (D037 mục 3).")
         if name in self.b0:
             return self.b0[name]
         if self.xlsr_id == name:
@@ -228,7 +247,7 @@ class Models:
         path = self.checkpoint_root / item["checkpoint"]
         require(sha256_file(path) == item["checkpoint_sha256"], "Checkpoint đã đổi sau registry: " + name)
         payload = torch.load(path, map_location="cpu", weights_only=False, mmap=True)
-        if item["family"] == "B0-v2":
+        if bf == "B0-v2":
             config = load_json(self.root / "configs/lfcc_lcnn.json")
             model = build_lcnn_from_config(config)
             model.load_state_dict(payload["model"], strict=True)
@@ -236,13 +255,13 @@ class Models:
                 self.lfcc = build_lfcc_transform(config["lfcc"]).eval()
             self.b0[name] = model
         else:
-            require(item["family"] in ("X0", "X1", "X1R"), "Họ mô hình không hợp lệ: " + str(item["family"]))
+            require(bf in ("X0", "X1", "X1R"), "Họ mô hình không hợp lệ: " + str(item["family"]))
             self.xlsr = None
             self.xlsr_id = None
             gc.collect()
             weights = self.weights_dir
             require({n: sha256_file(weights / n) for n in shared.PRETRAINED} == shared.PRETRAINED, "Checksum pretrained D021 sai.")
-            layers = 0 if item["family"] == "X0" else 8
+            layers = 0 if bf == "X0" else 8
             model = XLSRBinaryClassifier(load_xlsr_backbone(weights, local_files_only=True),
                                         num_unfrozen_layers=layers, hidden_features=128, dropout=.2)
             saved = payload["model"]
@@ -265,9 +284,10 @@ class Models:
         families = {self.entries[name]["family"] for name in names}
         require(len(families) == 1, "Không trộn họ mô hình trong cùng batch.")
         family = next(iter(families))
-        b0 = family == "B0-v2"
+        bf = base_family(family)
+        b0 = bf == "B0-v2"
         require(b0 or len(names) == 1, "Chỉ gom chung batch cho B0.")
-        if family == "X1R":
+        if bf == "X1R":
             require(condition == "lowpass_7k", "X1R chỉ chấp nhận điều kiện lowpass_7k.")
             verify_lowpass_7k_filter()
         result = {name: [] for name in names}
@@ -299,7 +319,7 @@ def choose_indices(split: str, family: str, rows: list[dict[str, Any]], limit: i
     indices = list(range(len(rows)))
     selection = "full_manifest" if limit is None else "first_manifest_rows"
     subset = False
-    if split == "dev" and family != "B0-v2" and limit is not None:
+    if split == "dev" and base_family(family) != "B0-v2" and limit is not None:
         indices = shared.subset_indices(rows)
         require(shared.file_list_sha([rows[i]["file"] for i in indices]) == shared.SUBSET_SHA, "Tập con XLS-R lệch T19b.")
         selection = "first_rows_of_T19b_subset"
@@ -324,7 +344,7 @@ def run(config: dict[str, Any], registry: dict[str, Any], split: str, selected: 
     entries = [x for x in registry["entries"] if x["model_id"] in selected]
     require(len(entries) == len(set(selected)) and entries, "Danh sách mô hình không khớp registry.")
     check_device(device, {x["family"] for x in entries})
-    allowed_families = {"X1R"} if decision == "D035" else {"B0-v2", "X0", "X1"}
+    allowed_families = _allowed_families(decision)
     require(all(x["family"] in allowed_families for x in entries), "Họ mô hình không khớp quyết định của config.")
     require(all(x["status"] == "present" and x["claude_verified"] for x in entries), "Chỉ chấm mục present đã được Claude kiểm.")
     rows, dataset = open_split(config, split, root)
@@ -337,8 +357,8 @@ def run(config: dict[str, Any], registry: dict[str, Any], split: str, selected: 
         report["input_condition"] = config["input_condition"]
     try:
         models = Models(entries, root, device=device)
-        groups = [[x["model_id"] for x in entries if x["family"] == "B0-v2"]]
-        groups += [[x["model_id"]] for x in entries if x["family"] != "B0-v2"]
+        groups = [[x["model_id"] for x in entries if base_family(x["family"]) == "B0-v2"]]
+        groups += [[x["model_id"]] for x in entries if base_family(x["family"]) != "B0-v2"]
         for names in filter(None, groups):
             item = next(x for x in entries if x["model_id"] == names[0])
             indices, selection, subset = choose_indices(split, item["family"], rows, limit)
@@ -373,7 +393,7 @@ def run(config: dict[str, Any], registry: dict[str, Any], split: str, selected: 
                     require(value.get("reproduction", {}).get("passed", True), "Tái tạo không đạt: " + name)
         report.update(status="complete", wall_seconds=time.perf_counter() - began)
         report["seed_summaries"] = {}
-        for family in ("B0-v2", "X0", "X1", "X1R"):
+        for family in ("B0-v2", "X0", "X1", "X1R", "B0-v2-scale2", "X1-scale2"):
             items = [x for x in entries if x["family"] == family]
             base_condition = "lowpass_7k" if family == "X1R" else "original"
             eers = [report["models"][x["model_id"]].get(base_condition, {}).get("metrics", {}).get("eer") for x in items]
@@ -425,7 +445,7 @@ def check_device(device: str, families: set[str], *, pinned: dict[str, str] | No
     require(device in ("cpu", "cuda"), "Thiết bị phải là cpu hoặc cuda.")
     if device == "cpu":
         return {"device": "cpu", "gpu_name": None, "versions": library_versions() if versions is None else versions}
-    require("B0-v2" not in families, "B0-v2 chỉ được chấm trên CPU (D037 mục 3); từ chối device=cuda.")
+    require("B0-v2" not in {base_family(f) for f in families}, "B0-v2 chỉ được chấm trên CPU (D037 mục 3); từ chối device=cuda.")
     available = torch.cuda.is_available() if cuda_available is None else cuda_available
     require(available, "device=cuda nhưng không có GPU CUDA khả dụng; dừng.")
     name = gpu_name if gpu_name is not None else torch.cuda.get_device_name(0)
@@ -479,7 +499,7 @@ def write_permit(config: dict[str, Any], split: str, selected: list[str] | None,
         names = selected or [x["model_id"] for x in registry["entries"]]
     by_id = {x["model_id"]: x for x in registry["entries"]}
     require(bool(names) and len(set(names)) == len(names) and set(names).issubset(by_id), "Danh sách mô hình cấp phép không hợp lệ.")
-    allowed_families = {"X1R"} if config["decision"] == "D035" else {"B0-v2", "X0", "X1"}
+    allowed_families = _allowed_families(config["decision"])
     models = []
     for name in names:
         entry = by_id[name]
@@ -682,7 +702,7 @@ def main() -> int:
                     "Test chỉ dùng registry chính thức đã khóa.")
             registry_path = ROOT / config["registry_path"]
         else:
-            default_draft = X1R_DRAFT if config["decision"] == "D035" else DRAFT
+            default_draft = {"D035": X1R_DRAFT, "D036": SCALE2_DRAFT}.get(config["decision"], DRAFT)
             registry_path = args.registry or default_draft
         registry = load_json(registry_path)
         selected = args.models or [x["model_id"] for x in registry["entries"] if x["status"] == "present" and x["claude_verified"]]

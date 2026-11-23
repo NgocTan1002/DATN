@@ -104,3 +104,17 @@ Sau đó tải thủ công về máy (như `colab_parity_check.md`) để Claude
 - Không sửa registry, cấp phép hay config sau khi tạo cấp phép; mọi SHA lệch làm script dừng.
 - Không xóa khóa trong `.cache/test_once*` và không tạo cấp phép test thứ hai cho cùng mô hình.
 - Dev dry-run phải đạt tái tạo theo D034 trước khi dùng notebook cho test.
+
+## Chấm mô hình scale2 (D036)
+
+- **Cấu hình và registry:** `--config configs/test_evaluation_scale2.json`, registry chính thức `reports/model_registry_scale2.json`.
+- **Điều kiện duy nhất:** `original` cho cả `B0-v2-scale2` và `X1-scale2`.
+- **Thiết bị (D037 mục 3):** `scale2-B0-v2-seed{2026,2027,2028}` chỉ chấm trên **CPU** máy cục bộ (script từ chối `--device cuda`); `scale2-X1-L8-lr3e-5-seed{2026,2027,2028}` chấm trên **Colab L4** (`--device cuda`).
+- **Khóa test một lần:** lưu tại `.cache/test_once_scale2` (chỉ tạo khi `--split test --write-permit` sau khi cả hai cổng D032 và D036 đã mở cùng các cờ `pre_test_checks` của D032).
+- **Lệnh tạo cấp phép dev trên máy (ví dụ X1 scale2 seed 2026):**
+
+```powershell
+$env:PYTHONUTF8=1; .\.venv\Scripts\python.exe scripts/evaluate_full_split.py --config configs/test_evaluation_scale2.json --split dev --write-permit .cache\pregate02\permit_dev_x1_scale2.json --models scale2-X1-L8-lr3e-5-seed2026 --conditions original
+```
+
+- Khi chạy trên Colab ở Ô 5, truyền thêm `--config configs/test_evaluation_scale2.json --registry <đường dẫn tới model_registry_scale2.json>` (trùng thư mục nguồn vừa chép ở Ô 2 và checkpoint `xlsr_scale2_X1-L8-lr3e-5_seed{seed}/<generation>/checkpoint.pt`).
