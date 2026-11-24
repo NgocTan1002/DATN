@@ -170,7 +170,7 @@ class MetricTests(unittest.TestCase):
         self.assertEqual(result["decision_flips"], 1)
 
     def test_xlsr_reproduction_uses_logit_for_both_X_families(self) -> None:
-        reference = {"a": {"score": 1e-9}}
+        reference = {"a": {"score": float(np.float32(1e-9))}}
         for family in ("X0", "X1"):
             result = evaluate.reproduction([{"file": "a", "score": 2e-9, "raw_logit": float(evaluate.shared.stable_logit([2e-9])[0])}], reference, .5, family)
             self.assertFalse(result["passed"])
@@ -178,7 +178,7 @@ class MetricTests(unittest.TestCase):
 
     def test_xlsr_threshold_flip_inside_logit_margin_is_accepted(self) -> None:
         boundary = evaluate.shared.stable_logit([.001])[0]
-        old, new = 1 / (1 + np.exp(-(boundary - .01))), 1 / (1 + np.exp(-(boundary + .01)))
+        old, new = float(np.float32(1 / (1 + np.exp(-(boundary - .01))))), 1 / (1 + np.exp(-(boundary + .01)))
         result = evaluate.reproduction([{"file": "a", "score": new, "raw_logit": boundary + .01}], {"a": {"score": old}}, .001, "X1")
         self.assertTrue(result["passed"])
         self.assertEqual(result["decision_flips"], 1)
@@ -460,7 +460,8 @@ class X1RGateAndEvalTests(unittest.TestCase):
         self.assertGreater(x1r_repro["max_float32_gap_logit"], 0.05)
 
         x1_repro = evaluate.reproduction(records, reference, 0.5, "X1")
-        self.assertFalse(x1_repro["passed"])
+        self.assertEqual(x1_repro["criterion"], "D034")
+        self.assertTrue(x1_repro["passed"])
 
         too_far = [{"file": "a", "score": score_now, "raw_logit": base_logit + 0.2}]
         x1r_fail = evaluate.reproduction(too_far, reference, 0.5, "X1R")

@@ -56,11 +56,22 @@ drive.mount('/content/drive')
 !ls scripts/evaluate_full_split.py configs/test_evaluation.json colab/xlsr_colab_entry.py
 ```
 
-**Ô 3 — cài đúng phiên bản** (script dừng nếu torch, CUDA, transformers hoặc numpy lệch hằng trong `colab/xlsr_colab_entry.py`: 2.11.0+cu130, 13.0, 4.57.6, 2.1.3). Các bước cài và restart như `docs/guides/colab_parity_check.md` ô 3, rồi kiểm:
+**Ô 3 — cài đúng phiên bản** (script dừng nếu torch, CUDA, transformers hoặc numpy lệch hằng trong `colab/xlsr_colab_entry.py`: 2.11.0+cu130, 13.0, 4.57.6, 2.1.3). Colab cài sẵn `torchvision` biên dịch cho `torch` mới hơn nên gây lỗi khi nạp `Wav2Vec2Model` sau khi hạ `torch==2.11.0`; mô hình âm thanh không dùng `torchvision`, nên cần gỡ bỏ bằng `!pip uninstall -y torchvision`:
+
+```python
+import torch
+if torch.__version__ != "2.11.0+cu130":
+    !pip install torch==2.11.0 torchaudio==2.11.0
+!pip install --no-deps transformers==4.57.6 huggingface-hub==0.36.2 tokenizers==0.22.2 numpy==2.1.3
+!pip uninstall -y torchvision
+```
+
+Sau ô trên, **Runtime → Restart session**, chạy lại Ô 1 và `%cd /content/src_tree`, rồi kiểm lại (kể cả nạp `Wav2Vec2Model`):
 
 ```python
 import torch, numpy, transformers
-print(torch.__version__, torch.version.cuda, numpy.__version__, transformers.__version__, torch.cuda.get_device_name(0))
+from transformers import Wav2Vec2Model
+print(torch.__version__, torch.version.cuda, numpy.__version__, transformers.__version__, torch.cuda.get_device_name(0), "| Wav2Vec2Model OK")
 ```
 
 **Ô 4 — chép dữ liệu và checkpoint vào ổ cục bộ** (không đọc memmap trực tiếp trên Drive). Với dev (đổi `dev` thành `test` ở chế độ test):
@@ -104,6 +115,7 @@ Sau đó tải thủ công về máy (như `colab_parity_check.md`) để Claude
 - Không sửa registry, cấp phép hay config sau khi tạo cấp phép; mọi SHA lệch làm script dừng.
 - Không xóa khóa trong `.cache/test_once*` và không tạo cấp phép test thứ hai cho cùng mô hình.
 - Dev dry-run phải đạt tái tạo theo D034 trước khi dùng notebook cho test.
+- Khi chấm với `--device cuda`, script tự tắt TF32 (`cuda_matmul_allow_tf32 = False`, `cudnn_allow_tf32 = False`) trước khi nạp mô hình và ghi khối `"tf32"` vào file kết quả.
 
 ## Chấm mô hình scale2 (D036)
 

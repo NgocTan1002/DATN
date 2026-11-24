@@ -184,28 +184,24 @@ def reproduction(records: list[dict[str, Any]], reference: dict[str, dict[str, A
         delta = np.abs(np.asarray(current) - saved)
         return {"passed": bool(delta.max() <= 1e-5 and not flips.any()), "samples": len(records),
                 "max_abs_probability_difference": float(delta.max()), "decision_flips": int(flips.sum())}
+    require(bf in ("X0", "X1", "X1R"), f"Họ mô hình không hỗ trợ kiểm tái tạo: {family}")
     saved_f64 = np.asarray(saved, dtype=np.float64)
+    require(bool((saved_f64.astype(np.float32).astype(np.float64) == saved_f64).all()),
+            f"Score tham chiếu {family} không biểu diễn chính xác bằng float32; dừng D034.")
     old_logits = shared.stable_logit(saved_f64)
     delta = np.abs(np.asarray([r["raw_logit"] for r in records], dtype=np.float64) - old_logits)
     distances = np.abs(old_logits - shared.stable_logit([threshold])[0])
-    if bf == "X1R":
-        require(bool((saved_f64.astype(np.float32).astype(np.float64) == saved_f64).all()),
-                "Score tham chiếu X1R không biểu diễn chính xác bằng float32; dừng D034.")
-        probabilities = saved_f64.astype(np.float32)
-        below = np.nextafter(probabilities, np.float32(0), dtype=np.float32).astype(np.float64)
-        above = np.nextafter(probabilities, np.float32(1), dtype=np.float32).astype(np.float64)
-        gaps = np.maximum(np.abs(shared.stable_logit(above) - old_logits),
-                          np.abs(old_logits - shared.stable_logit(below)))
-        excess = delta - (.05 + gaps)
-        return {"passed": bool((excess <= 0).all() and (distances[flips] <= .05).all()),
-                "criterion": "D034", "samples": len(records),
-                "max_abs_logit_difference": float(delta.max()), "median_abs_logit_difference": float(np.median(delta)),
-                "max_float32_gap_logit": float(gaps.max()), "max_excess_over_tolerance": float(excess.max()),
-                "samples_over_0_05_without_gap": int((delta > .05).sum()),
-                "decision_flips": int(flips.sum()), "flips_outside_0_05_margin": int((distances[flips] > .05).sum()),
-                "logit_source": "raw_logit CPU so stable_logit(score lưu)"}
-    return {"passed": bool(delta.max() <= .05 and (distances[flips] <= .05).all()), "samples": len(records),
+    probabilities = saved_f64.astype(np.float32)
+    below = np.nextafter(probabilities, np.float32(0), dtype=np.float32).astype(np.float64)
+    above = np.nextafter(probabilities, np.float32(1), dtype=np.float32).astype(np.float64)
+    gaps = np.maximum(np.abs(shared.stable_logit(above) - old_logits),
+                      np.abs(old_logits - shared.stable_logit(below)))
+    excess = delta - (.05 + gaps)
+    return {"passed": bool((excess <= 0).all() and (distances[flips] <= .05).all()),
+            "criterion": "D034", "samples": len(records),
             "max_abs_logit_difference": float(delta.max()), "median_abs_logit_difference": float(np.median(delta)),
+            "max_float32_gap_logit": float(gaps.max()), "max_excess_over_tolerance": float(excess.max()),
+            "samples_over_0_05_without_gap": int((delta > .05).sum()),
             "decision_flips": int(flips.sum()), "flips_outside_0_05_margin": int((distances[flips] > .05).sum()),
             "logit_source": "raw_logit CPU so stable_logit(score lưu)"}
 
@@ -360,16 +356,18 @@ def run(config: dict[str, Any], registry: dict[str, Any], split: str, selected: 
     require(limit is None or limit > 0, "Limit phải là số nguyên dương.")
     entries = [x for x in registry["entries"] if x["model_id"] in selected]
     require(len(entries) == len(set(selected)) and entries, "Danh sách mô hình không khớp registry.")
-    check_device(device, {x["family"] for x in entries})
+    env = check_device(device, {x["family"] for x in entries})
     allowed_families = _allowed_families(decision)
     require(all(x["family"] in allowed_families for x in entries), "Họ mô hình không khớp quyết định của config.")
     require(all(x["status"] == "present" and x["claude_verified"] for x in entries), "Chỉ chấm mục present đã được Claude kiểm.")
     rows, dataset = open_split(config, split, root)
     began = time.perf_counter()
+    if device == "cuda":
+        env["tf32"] = disable_tf32()
     report: dict[str, Any] = {"decision": decision, "status": "running", "split": split, "use_test": split == "test",
         "scope": "dev-full, không phải test" if split == "dev" else "test-full, registry cố định",
         "created_utc": utc(), "artifact_samples": len(rows), "artifact_shards": len({r["shard"] for r in rows}),
-        "registry_sha256": shared.digest(registry), "models": {}}
+        "registry_sha256": shared.digest(registry), "tf32": env["tf32"], "models": {}}
     if decision == "D035":
         report["input_condition"] = config["input_condition"]
     try:
@@ -406,7 +404,7 @@ def run(config: dict[str, Any], registry: dict[str, Any], split: str, selected: 
                     report["models"].setdefault(name, {})[condition] = value
                     atomic_json(output.parent / (output.stem + "-" + name + "-" + condition + "-scores.json"),
                                 {"decision": decision, "split": split, "model_id": name, "condition": condition,
-                                 "checkpoint_sha256": entry["checkpoint_sha256"], **value})
+                                 "tf32": env["tf32"], "checkpoint_sha256": entry["checkpoint_sha256"], **value})
                     atomic_json(output, report)
                     require(value.get("reproduction", {}).get("passed", True), "Tái tạo không đạt: " + name)
         report.update(status="complete", wall_seconds=time.perf_counter() - began)
@@ -456,13 +454,38 @@ def library_versions() -> dict[str, str]:
             "numpy": np.__version__}
 
 
+def tf32_state() -> dict[str, bool]:
+    """Đọc trạng thái TF32 hiện tại của PyTorch CUDA matmul và cuDNN."""
+    return {
+        "cuda_matmul_allow_tf32": bool(torch.backends.cuda.matmul.allow_tf32),
+        "cudnn_allow_tf32": bool(torch.backends.cudnn.allow_tf32),
+    }
+
+
+def disable_tf32() -> dict[str, bool]:
+    """Tắt TF32 trên cả CUDA matmul và cuDNN, xác nhận cả hai cờ là False."""
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+    state = tf32_state()
+    require(
+        not state["cuda_matmul_allow_tf32"] and not state["cudnn_allow_tf32"],
+        "Không tắt được TF32 trên PyTorch CUDA/cuDNN.",
+    )
+    return state
+
+
 def check_device(device: str, families: set[str], *, pinned: dict[str, str] | None = None,
                  versions: dict[str, str] | None = None, cuda_available: bool | None = None,
                  gpu_name: str | None = None) -> dict[str, Any]:
     """Kiểm thiết bị chấm: B0-v2 chỉ CPU; cuda cần GPU và đúng phiên bản thư viện đã khóa (D037 mục 3)."""
     require(device in ("cpu", "cuda"), "Thiết bị phải là cpu hoặc cuda.")
     if device == "cpu":
-        return {"device": "cpu", "gpu_name": None, "versions": library_versions() if versions is None else versions}
+        return {
+            "device": "cpu",
+            "gpu_name": None,
+            "versions": library_versions() if versions is None else versions,
+            "tf32": tf32_state(),
+        }
     require("B0-v2" not in {base_family(f) for f in families}, "B0-v2 chỉ được chấm trên CPU (D037 mục 3); từ chối device=cuda.")
     available = torch.cuda.is_available() if cuda_available is None else cuda_available
     require(available, "device=cuda nhưng không có GPU CUDA khả dụng; dừng.")
@@ -471,7 +494,8 @@ def check_device(device: str, families: set[str], *, pinned: dict[str, str] | No
     actual = library_versions() if versions is None else versions
     for key in ("torch", "transformers", "numpy", "cuda"):
         require(actual.get(key) == expected[key], f"Phiên bản {key} ({actual.get(key)}) lệch bản đã khóa ({expected[key]}); dừng.")
-    return {"device": "cuda", "gpu_name": name, "versions": actual}
+    tf32 = disable_tf32()
+    return {"device": "cuda", "gpu_name": name, "versions": actual, "tf32": tf32}
 
 
 def permit_digest(permit: dict[str, Any]) -> str:
@@ -628,6 +652,8 @@ def run_with_permit(permit_path: Path, config: dict[str, Any], registry_path: Pa
     if not pending:
         return {"completed": [], "skipped": skipped}
     env = check_device(device, {e["family"] for e, _ in pending}, **_DEVICE_OVERRIDES)
+    if device == "cuda":
+        env["tf32"] = disable_tf32()
     art = permit["artifacts"]
     rows, dataset = opener(split, context["manifest"], context["artifact"], art["manifest_sha256"], art["samples"])
     done: list[str] = []
@@ -646,7 +672,8 @@ def run_with_permit(permit_path: Path, config: dict[str, Any], registry_path: Pa
             records = scorer.score([name], indices, rows, dataset, condition)[name]
             value: dict[str, Any] = {"schema_version": 1, "complete": False, "permit_sha256": permit_sha, "split": split,
                 "decision": permit["decision"], "model_id": name, "condition": condition, "device": env["device"],
-                "gpu_name": env["gpu_name"], "versions": env["versions"], "checkpoint_sha256": entry["checkpoint_sha256"],
+                "gpu_name": env["gpu_name"], "versions": env["versions"], "tf32": env["tf32"],
+                "checkpoint_sha256": entry["checkpoint_sha256"],
                 "records": records, "metrics": summarize(records, entry["decision_threshold"]), "samples": len(records),
                 "selection": selection, "files_sha256": shared.file_list_sha([r["file"] for r in records]),
                 "seconds": time.perf_counter() - started, "completed_utc": utc()}

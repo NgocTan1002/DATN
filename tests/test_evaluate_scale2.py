@@ -175,7 +175,7 @@ class Scale2EvaluatorTests(unittest.TestCase):
         )
         self.assertFalse(b0_fail["passed"])
 
-        # X1-scale2 dùng tiêu chí X1 (|Δlogit| <= 0.05), không dùng D034 (float32 gap)
+        # X1-scale2 dùng tiêu chí D034 giống mọi họ XLS-R (2026-11-24).
         x1_prob = float(np.float32(1e-8))
         raw_pass = math.log(x1_prob / (1.0 - x1_prob)) + 0.02
         res_x1 = evaluate.reproduction(
@@ -185,7 +185,7 @@ class Scale2EvaluatorTests(unittest.TestCase):
             "X1-scale2",
         )
         self.assertTrue(res_x1["passed"])
-        self.assertNotIn("criterion", res_x1)
+        self.assertEqual(res_x1["criterion"], "D034")
 
         raw_fail = math.log(x1_prob / (1.0 - x1_prob)) + 0.08
         res_x1_fail = evaluate.reproduction(

@@ -58,17 +58,19 @@ Nếu không phải `2.11.0…`, cài:
 !pip install torch==2.11.0 torchaudio==2.11.0
 ```
 
-Sau đó cài các gói còn lại:
+Sau đó cài các gói còn lại và gỡ `torchvision` (Colab cài sẵn `torchvision` cho `torch` mới hơn nên gây lỗi `operator torchvision::nms does not exist` khi nạp `Wav2Vec2Model` sau khi hạ `torch==2.11.0`; mô hình âm thanh không dùng `torchvision`):
 
 ```python
 !pip install --no-deps transformers==4.57.6 huggingface-hub==0.36.2 tokenizers==0.22.2 numpy==2.1.3
+!pip uninstall -y torchvision
 ```
 
-Sau ô này, **Runtime → Restart session** (bắt buộc vì numpy và torch đã đổi), rồi chạy lại ô 1 và `%cd /content/xlsr`. Kiểm lại:
+Sau ô này, **Runtime → Restart session** (bắt buộc vì numpy và torch đã đổi), rồi chạy lại ô 1 và `%cd /content/xlsr`. Kiểm lại (kể cả nạp `Wav2Vec2Model`):
 
 ```python
 import torch, numpy, transformers
-print(torch.__version__, torch.version.cuda, numpy.__version__, transformers.__version__, torch.cuda.get_device_name(0))
+from transformers import Wav2Vec2Model
+print(torch.__version__, torch.version.cuda, numpy.__version__, transformers.__version__, torch.cuda.get_device_name(0), "| Wav2Vec2Model OK")
 ```
 
 Nếu `torch.cuda.is_available()` là `False` hoặc báo lỗi driver CUDA, dừng và chụp lỗi gửi Claude; không thử phiên bản torch khác.
@@ -117,3 +119,4 @@ Claude sẽ kiểm ba ngưỡng, khối `hardware`, thứ tự file và so với
 - Không chạy `--mode train` hay `resume` trước khi phép kiểm được Claude xác nhận đạt.
 - Không trỏ bất kỳ đường dẫn nào tới `closed_test_full_v1`; entry point từ chối đường dẫn test.
 - Ba seed của cùng một mô hình ở cùng quy mô phải chạy trên cùng một loại GPU (D033 mục 3); nếu phép kiểm chạy trên L4 thì run khoa học trên Colab cũng dùng L4.
+- Phép kiểm tương đương trên Colab L4 ngày 18/11 tắt cả `cuda_matmul_allow_tf32` và `cudnn_allow_tf32`; mọi lần chấm CUDA của `evaluate_full_split.py` cũng tự tắt hai cờ TF32 này trước khi nạp mô hình.

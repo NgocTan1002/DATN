@@ -524,3 +524,11 @@ Tài liệu này ghi các quyết định ảnh hưởng đến phạm vi, giao 
 **Giới hạn:** phép kiểm tương đương chỉ dùng một checkpoint (X1 seed 2026) trên dev-full; tính tương đương của các mô hình khác trên Colab L4 được suy ra, không đo riêng. Nếu scale2 không xong trước 07/12, so sánh ×1 với ×2 thiếu seed.
 
 **Không thay đổi:** D025, D028, D031, D032 (trừ cách thực hiện luật một lần ở mục 4–5), D033, D034, D035, D036 (trừ thứ tự ở mục 1 và nơi chấm test ở mục 3); metadata, split, seed dữ liệu `2026`, `configs/audio.json`. Không mở cổng test.
+
+## 2026-11-24 — Ghi chú mở rộng D034: tiêu chí tái tạo dev trong entrypoint và TF32 trên CUDA
+
+**Xác nhận:** người dùng trả lời nguyên văn "đồng ý" ngày 24/11/2026 cho đoạn ghi chú do Claude đề xuất trong cuộc trò chuyện, sau khi PREGATE-02 lần chạy thử Colab L4 trên dev-full báo tái tạo không đạt.
+
+**Ghi chú mở rộng D034 (24/11/2026):** Kiểm tái tạo score dev trong `scripts/evaluate_full_split.py` cho mọi họ XLS-R (X0, X1, X1R, X1 ×2) dùng tiêu chí D034: |Δlogit| ≤ 0,05 cộng khoảng cách float32 liền kề của score tham chiếu, và mọi mẫu đổi quyết định phải nằm trong biên 0,05 logit quanh threshold. Lý do: score tham chiếu lưu dạng float32, nên logit suy ngược ở vùng bão hòa có sai số lượng tử tới khoảng 0,07, không phản ánh sai khác tính toán. Khi chấm trên CUDA, TF32 phải tắt (matmul và cuDNN), đúng như môi trường đã qua kiểm tương đương D033 ngày 18/11/2026. Không đổi metric, threshold, registry hay giao thức test.
+
+**Bằng chứng:** lần chạy thử PREGATE-02 (Colab NVIDIA L4, torch 2.11.0+cu130, 38.777 mẫu dev-full, X1-L8-lr3e-5 seed 2026) cho EER trùng registry (0,816211%) và 0 mẫu đổi quyết định, nhưng |Δlogit| tối đa 0,1178 và |Δscore| tối đa 0,0096 vì evaluator chưa tắt TF32 cuDNN; phép kiểm tương đương ngày 18/11 tắt TF32 và có |Δscore| tối đa 0,00002 (`.cache/colab_parity/reports/xlsr_parity_X1-L8-lr3e-5_seed2026.json`). Phân tích: `.cache/claude_pregate02/analyze.py`; kết quả lần chạy: `G:\My Drive\DoAnTTNT_colab_outputs\pregate02_x1_seed2026_attempt1\`.
