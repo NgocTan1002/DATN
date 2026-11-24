@@ -8,7 +8,7 @@ import hashlib
 import json
 import math
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import statistics
 import sys
@@ -57,6 +57,23 @@ PRE_TEST_CHECKS = (
 def base_family(family: str) -> str:
     """Ánh xạ họ scale2 về họ kiến trúc gốc để dùng chung nạp mô hình, thiết bị và tiêu chí."""
     return BASE_FAMILY_BY_FAMILY.get(family, family)
+
+
+_WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+
+
+def registry_relpath(value: str) -> PurePosixPath:
+    r"""Chuẩn hóa đường dẫn tương đối từ registry/cấp phép (dấu \ hoặc /) thành PurePosixPath an toàn."""
+    require(isinstance(value, str) and bool(value.strip()), "Đường dẫn tương đối trong registry không được rỗng.")
+    normalized = value.replace("\\", "/")
+    require(
+        not normalized.startswith("/") and _WINDOWS_DRIVE_RE.match(normalized) is None,
+        "Đường dẫn trong registry phải là đường dẫn tương đối, không được tuyệt đối hoặc có ổ đĩa: " + value,
+    )
+    rel = PurePosixPath(normalized)
+    require(bool(rel.parts) and not rel.is_absolute(), "Đường dẫn tương đối trong registry không hợp lệ: " + value)
+    require(".." not in rel.parts, "Đường dẫn trong registry không được chứa thành phần '..': " + value)
+    return rel
 
 
 def _allowed_families(decision: str) -> set[str]:
@@ -244,7 +261,7 @@ class Models:
             return self.b0[name]
         if self.xlsr_id == name:
             return self.xlsr
-        path = self.checkpoint_root / item["checkpoint"]
+        path = self.checkpoint_root.joinpath(*registry_relpath(item["checkpoint"]).parts)
         require(sha256_file(path) == item["checkpoint_sha256"], "Checkpoint đã đổi sau registry: " + name)
         payload = torch.load(path, map_location="cpu", weights_only=False, mmap=True)
         if bf == "B0-v2":
@@ -381,9 +398,10 @@ def run(config: dict[str, Any], registry: dict[str, Any], split: str, selected: 
                              "checkpoint_sha256": entry["checkpoint_sha256"], "seconds": time.perf_counter() - started}
                     reference_condition = "lowpass_7k" if entry["family"] == "X1R" else "original"
                     if split == "dev" and condition == reference_condition:
-                        require(sha256_file(root / entry["source_report"]) == entry["source_report_sha256"],
+                        source_path = root.joinpath(*registry_relpath(entry["source_report"]).parts)
+                        require(sha256_file(source_path) == entry["source_report_sha256"],
                                 "Report tham chiếu đã đổi sau registry.")
-                        source = load_json(root / entry["source_report"])["controller"]["best"]["development"]["records"]
+                        source = load_json(source_path)["controller"]["best"]["development"]["records"]
                         value["reproduction"] = reproduction(records, {r["file"]: r for r in source}, entry["decision_threshold"], entry["family"])
                     report["models"].setdefault(name, {})[condition] = value
                     atomic_json(output.parent / (output.stem + "-" + name + "-" + condition + "-scores.json"),
@@ -560,11 +578,12 @@ def verify_permit(permit: dict[str, Any], config: dict[str, Any], registry_path:
         plan.extend((by_id[name], c) for c in requested)
     check_device(device, {e["family"] for e, _ in plan}, **_DEVICE_OVERRIDES)
     for name in names:
-        path = checkpoint_root / permitted[name]["checkpoint"]
+        path = checkpoint_root.joinpath(*registry_relpath(permitted[name]["checkpoint"]).parts)
         require(path.is_file() and sha256_file(path) == permitted[name]["checkpoint_sha256"],
                 "Checkpoint đã đổi so với cấp phép: " + name)
     art = permit["artifacts"]
-    manifest, artifact = data_root / art["manifest_name"], data_root / art["artifact_name"]
+    manifest = data_root.joinpath(*registry_relpath(art["manifest_name"]).parts)
+    artifact = data_root.joinpath(*registry_relpath(art["artifact_name"]).parts)
     require(manifest.is_file() and sha256_file(manifest) == art["manifest_sha256"], "Manifest split lệch cấp phép.")
     require((artifact / "index.csv").is_file() and sha256_file(artifact / "index.csv") == art["index_sha256"],
             "index.csv lệch cấp phép.")
@@ -632,7 +651,7 @@ def run_with_permit(permit_path: Path, config: dict[str, Any], registry_path: Pa
                 "selection": selection, "files_sha256": shared.file_list_sha([r["file"] for r in records]),
                 "seconds": time.perf_counter() - started, "completed_utc": utc()}
             reference_condition = "lowpass_7k" if entry["family"] == "X1R" else "original"
-            source = reference_root / entry["source_report"]
+            source = reference_root.joinpath(*registry_relpath(entry["source_report"]).parts)
             if split == "dev" and condition == reference_condition and source.is_file() and \
                     sha256_file(source) == entry["source_report_sha256"]:
                 reference = load_json(source)["controller"]["best"]["development"]["records"]
