@@ -1,6 +1,6 @@
 # Các ô Colab chạy thử dev-full bằng cấp phép (PREGATE-02, D037 mục 6 điều kiện 4)
 
-Tài liệu này dùng để chạy thử `scripts/evaluate_full_split.py --permit ... --device cuda` trên Google Colab L4 với mô hình `X1-L8-lr3e-5-seed2026` (`configs/test_evaluation.json`, điều kiện `original`, toàn bộ `dev-full` **38.777** mẫu). Sau khi commit bản sửa **PREGATE-02-FIX2**, thư mục source snapshot trên Drive sẽ được cập nhật sang `source_<hash commit mới>` ở bước tiếp theo (thay chỗ `<hash commit mới>` bằng đúng commit vừa đưa lên Drive; file cấp phép `dev` `permit_dev_x1_seed2026.json` giữ nguyên). Hướng dẫn này cũng là mẫu để dùng lại cho bước chấm `test` sau này (khi đổi đường dẫn cấp phép/split).
+Tài liệu này dùng để chạy thử `scripts/evaluate_full_split.py --permit ... --device cuda` trên Google Colab L4 với mô hình `X1-L8-lr3e-5-seed2026` (`configs/test_evaluation.json`, điều kiện `original`, toàn bộ `dev-full` **38.777** mẫu). Các đường dẫn `source_54bb607` (bản sửa **PREGATE-02-FIX2**) và cấp phép `dev` (`permit_dev_x1_seed2026.json`) đã được đưa lên Drive sẵn sàng; hướng dẫn này cũng là mẫu để dùng lại cho bước chấm `test` sau này (khi đổi đường dẫn cấp phép/split).
 
 > [!IMPORTANT]
 > - Chọn **Runtime → Change runtime type → GPU L4** trước khi chạy.
@@ -27,10 +27,10 @@ assert "L4" in torch.cuda.get_device_name(0), f"Không phải GPU L4: {torch.cud
 
 ---
 
-## Ô 2 — Chép source snapshot `<hash commit mới>` vào ổ cục bộ và kiểm `registry_relpath` / `disable_tf32`
+## Ô 2 — Chép source snapshot `54bb607` vào ổ cục bộ và kiểm `registry_relpath` / `disable_tf32`
 
 ```python
-!rm -rf /content/src_tree && cp -r /content/drive/MyDrive/DoAnTTNT_backup/_local_only/2026-11-24/source_<hash commit mới> /content/src_tree
+!rm -rf /content/src_tree && cp -r /content/drive/MyDrive/DoAnTTNT_backup/_local_only/2026-11-24/source_54bb607 /content/src_tree
 %cd /content/src_tree
 !ls -la scripts/evaluate_full_split.py configs/test_evaluation.json reports/model_registry_v1.json colab/xlsr_colab_entry.py
 !grep -n "def registry_relpath\|def disable_tf32" scripts/evaluate_full_split.py
