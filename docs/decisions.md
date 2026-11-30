@@ -562,3 +562,11 @@ Tài liệu này ghi các quyết định ảnh hưởng đến phạm vi, giao 
 Mỗi mô hình × điều kiện chấm đúng một lần qua file cấp phép và khóa một lần (D032 mục 7, D037 mục 4–5).
 
 **Không thay đổi:** metric, threshold, registry, giao thức, dữ liệu, split, seed `2026`, `configs/audio.json`.
+
+## 2026-11-30 — Ghi nhận sự cố chấm test: entrypoint không mở được artifact test
+
+**Xác nhận:** người dùng trả lời nguyên văn "duyệt ghi chú" ngày 30/11/2026 cho nội dung do Claude đề xuất trong cuộc trò chuyện.
+
+**Sự cố:** lần chạy B0 ×1 bằng cấp phép `permit_test_v1_b0` ngày 30/11/2026 dừng trước khi chấm, với lỗi "Artifact closed_test chỉ được mở với allow_test=True". Nguyên nhân: `open_split_paths` trong `scripts/evaluate_full_split.py` tạo `PackedManifestDataset` mà không truyền `allow_test`, nên mọi lần chấm test (đường cũ và đường cấp phép) đều bị chặn ở bước mở dữ liệu. Lỗi chưa từng lộ vì các phép thử trước chỉ chạy dev hoặc thay hàm mở dữ liệu bằng mô phỏng. Không file kết quả test nào được tạo và không score nào được ghi; 18 khóa và 5 cấp phép giữ nguyên.
+
+**Xử lý:** sửa `open_split_paths` để truyền `allow_test=True` khi split là test. Kiểm cổng, khóa và cấp phép vẫn chạy trước khi mở dữ liệu. Thêm test đầu-cuối trên artifact test tổng hợp, đưa snapshot source mới lên Drive cho Colab, rồi chạy lại với đúng các cấp phép đã ghi, theo D037 mục 5 vì lần chạy dừng trước khi ghi score. Không đổi metric, threshold, registry, cấp phép hay giao thức.

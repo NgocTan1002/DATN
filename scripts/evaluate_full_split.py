@@ -213,7 +213,10 @@ def open_split(config: dict[str, Any], split: str, root: Path = ROOT) -> tuple[l
 
 def open_split_paths(split: str, manifest: Path, artifact: Path, manifest_sha256: str,
                      samples: int) -> tuple[list[dict[str, Any]], PackedManifestDataset]:
-    """Mở split tại đường dẫn tường minh (dùng chung cho đường cũ và đường cấp phép)."""
+    """Mở split tại đường dẫn tường minh (dùng chung cho đường cũ và đường cấp phép).
+
+    Chốt cổng, khóa và cấp phép phải chạy trước hàm này (`authorize_test` hoặc `verify_permit`).
+    """
     if split == "dev":
         shared.require("closed_test" not in str(manifest) and "closed_test" not in str(artifact), "Dev từ chối đường dẫn test.")
     require(sha256_file(manifest) == manifest_sha256, "Checksum manifest split không khớp.")
@@ -224,7 +227,7 @@ def open_split_paths(split: str, manifest: Path, artifact: Path, manifest_sha256
     metadata = load_json(artifact / "metadata.json")
     require(metadata["split"] == expected and metadata["target_sample_rate"] == 16000, "Artifact sai split/sample rate.")
     require(sha256_file(artifact / "waveforms.f32") == metadata["waveforms_sha256"], "Checksum waveform artifact sai.")
-    dataset = PackedManifestDataset(artifact, training=False, seed=2026, amplitude_policy="peak")
+    dataset = PackedManifestDataset(artifact, training=False, seed=2026, amplitude_policy="peak", allow_test=(split == "test"))
     try:
         require(len(dataset) == len(rows), "Manifest/packed lệch số mẫu.")
         for packed, row in zip(dataset.records, rows, strict=True):
