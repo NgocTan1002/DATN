@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "decision": "D036",
-  "test_gate_open": false,
+  "test_gate_open": true,
   "registry_path": "reports/model_registry_scale2.json",
   "registry_sha256": "28aa486e51c72e8c74aff88d77d5db2b438ca87ece77c0aa35a5bab0aab06788",
   "required_models": [

@@ -540,3 +540,25 @@ Tài liệu này ghi các quyết định ảnh hưởng đến phạm vi, giao 
 **Ghi chú:** Từ 27/11/2026 Colab không cấp GPU L4. Theo D037 mục 3 (khi không có L4 thì chạy phép kiểm tương đương mới cho loại GPU khác trước khi dùng), phép kiểm trên Colab NVIDIA Tesla T4 ngày 30/11/2026 đã đạt. Phép kiểm dùng X1-L8-lr3e-5 seed 2026 trên 38.777 mẫu dev-full, evaluator commit `54bb607`, cấp phép dev `f9efd207`, torch 2.11.0+cu130, numpy 2.1.3, transformers 4.57.6, TF32 tắt. Kết quả: |ΔEER| 0,000000 điểm %, 0 mẫu đổi quyết định, |Δscore| tối đa 3,66e-5, tái tạo D034 đạt. Vì vậy toàn bộ 12 mô hình XLS-R (X0, X1, X1R, X1 ×2) chấm test trên Colab T4, không trộn với L4 hay Kaggle. Nếu Colab T4 không dùng được ổn định, chuyển toàn bộ sang Kaggle T4 (phương án dự phòng của D037 mục 3), sau một lần chạy thử dev qua runner Kaggle. B0 vẫn chấm trên CPU cục bộ. Không đổi metric, threshold, registry hay giao thức test.
 
 **Bằng chứng:** `G:\My Drive\DoAnTTNT_colab_outputs\pregate02_x1_seed2026\`, script kiểm `.cache/claude_pregate02_t4/check.py`.
+
+## 2026-11-30 — Mở cổng test (D037 mục 6)
+
+**Xác nhận:** người dùng nói nguyên văn "Tôi mở cổng test" ngày 30/11/2026 (mở cổng test theo D037 mục 6) và duyệt ghi chú Colab T4 nguyên văn "Duyệt ghi chú" ngày 30/11/2026.
+
+**Điều kiện đã đạt:**
+
+1. Ba registry chính thức đã đóng băng và điền SHA-256 vào ba config: `reports/model_registry_v1.json` (PREGATE-01, `reports/pregate01_prep.md`), `reports/model_registry_x1r.json` (PREGATE-01), `reports/model_registry_scale2.json` (REG-S2-02, `reports/reg_s2_02_prep.md`).
+2. `pre_test_checks.t22_claude_verified` và `pre_test_checks.test_dataset_inventory_checked` đều bằng `true` trong `configs/test_evaluation.json` (cùng `entrypoint_dev_claude_verified` và `bootstrap_dev_claude_verified`).
+3. Test-full (`closed_test_full_v1`, 30.698 mẫu / 162 shard) trên Google Drive khớp bản cục bộ (DRIVE-01, `reports/drive01_upload.md`, `reports/pre_test_inventory.json`).
+4. Chạy thử Colab T4 trên dev-full ngày 30/11/2026 tái tạo đạt: |ΔEER| = 0, 0 mẫu đổi quyết định, |Δscore| tối đa 3,66e-5, tiêu chí D034 đạt (`G:\My Drive\DoAnTTNT_colab_outputs\pregate02_x1_seed2026\`, `.cache/claude_pregate02_t4/check.py`).
+
+**Phạm vi:** 18 mô hình (36 lượt mô hình × điều kiện):
+- B0-v2 ×1 (seed 2026, 2027, 2028; 4 điều kiện `original`, `roundtrip_40k`, `lowpass_7k`, `lowpass_4k` — 12 lượt; CPU cục bộ).
+- X0 (seed 2026, 2027, 2028; `original` — 3 lượt; Colab T4).
+- X1-L8-lr3e-5 ×1 (seed 2026, 2027, 2028; 4 điều kiện `original`, `roundtrip_40k`, `lowpass_7k`, `lowpass_4k` — 12 lượt; Colab T4).
+- X1-L8-lr3e-5-lp7k / X1R (seed 2026, 2027, 2028; `lowpass_7k` — 3 lượt; Colab T4).
+- scale2-B0-v2 (seed 2026, 2027, 2028; `original` — 3 lượt; CPU cục bộ).
+- scale2-X1-L8-lr3e-5 (seed 2026, 2027, 2028; `original` — 3 lượt; Colab T4).
+Mỗi mô hình × điều kiện chấm đúng một lần qua file cấp phép và khóa một lần (D032 mục 7, D037 mục 4–5).
+
+**Không thay đổi:** metric, threshold, registry, giao thức, dữ liệu, split, seed `2026`, `configs/audio.json`.
