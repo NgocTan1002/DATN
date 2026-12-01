@@ -4,7 +4,7 @@ Tài liệu này dùng để chấm **12 mô hình XLS-R** (**21 lượt mô hì
 
 > [!IMPORTANT]
 > - **Runtime bắt buộc:** `Runtime → Change runtime type → T4 GPU` (không dùng L4, không trộn Kaggle; mọi mô hình XLS-R phải chấm trên cùng Colab T4).
-> - **Snapshot mã nguồn:** `/content/drive/MyDrive/DoAnTTNT_backup/_local_only/2026-11-24/source_54bb607` (evaluator giống hệt `HEAD`; đường `--permit` không đòi `test_gate_open=true` trong config của snapshot).
+> - **Snapshot mã nguồn:** `/content/drive/MyDrive/DoAnTTNT_backup/_local_only/2026-11-30/source_f548023` (evaluator giống hệt `HEAD`; đường `--permit` không đòi `test_gate_open=true` trong config của snapshot).
 > - **Thư mục cấp phép trên Drive:** `/content/drive/MyDrive/DoAnTTNT_backup/_local_only/2026-11-30/gate01/`.
 > - **Không dùng `--limit`**, không đổi phiên bản thư viện, không chỉnh sửa file cấp phép hoặc file kết quả.
 > - **Ước tính thời gian:** số đo Colab T4 trên `dev-full` là `2.698 giây / 38.777 mẫu` ⇒ `test-full` (`30.698` mẫu) khoảng **2136 giây ≈ 35.6 phút/lượt** (chưa gồm thời gian lọc CPU ở `roundtrip_40k`, `lowpass_7k`, `lowpass_4k` và ~10–15 phút chép dữ liệu đầu phiên).
@@ -45,10 +45,10 @@ print("GPU:", gpu_name)
 assert "T4" in gpu_name, f"Không phải GPU T4: {gpu_name}"
 ```
 
-### Ô 2 — Chép `source_54bb607` vào `/content/src_tree`
+### Ô 2 — Chép `source_f548023` vào `/content/src_tree`
 
 ```python
-!rm -rf /content/src_tree && cp -r /content/drive/MyDrive/DoAnTTNT_backup/_local_only/2026-11-24/source_54bb607 /content/src_tree
+!rm -rf /content/src_tree && cp -r /content/drive/MyDrive/DoAnTTNT_backup/_local_only/2026-11-30/source_f548023 /content/src_tree
 %cd /content/src_tree
 !ls -la scripts/evaluate_full_split.py configs/test_evaluation.json configs/test_evaluation_x1r.json configs/test_evaluation_scale2.json reports/model_registry_v1.json reports/model_registry_x1r.json reports/model_registry_scale2.json colab/xlsr_colab_entry.py
 src_code = open("scripts/evaluate_full_split.py", encoding="utf-8").read()
