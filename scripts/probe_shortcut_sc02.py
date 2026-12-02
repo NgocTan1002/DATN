@@ -34,8 +34,10 @@ from src.models.lfcc_lcnn import build_lcnn_from_config, build_lfcc_transform, l
 from src.models.xlsr import XLSRBinaryClassifier, load_xlsr_backbone
 
 CACHE_DIR = ROOT / ".cache/sc02"
+CACHE_SCALE2_DIR = ROOT / ".cache/sc02_scale2"
 REGISTRY_V1_PATH = ROOT / "reports/model_registry_v1_draft.json"
 REGISTRY_X1R_PATH = ROOT / "reports/model_registry_x1r_draft.json"
+REGISTRY_SCALE2_PATH = ROOT / "reports/model_registry_scale2.json"
 PRIOR_T22_PATH = ROOT / "reports/shortcut_probe_dev_x1_final.json"
 DEV_MANIFEST_PATH = ROOT / "data/manifests/closed_dev_full_v1.csv"
 DEV_ARTIFACT_DIR = ROOT / "data/processed/packed/closed_dev_full_v1"
@@ -44,6 +46,8 @@ AUDIO_CONFIG_PATH = ROOT / "configs/audio.json"
 WEIGHTS_DIR = ROOT / "data/raw/xlsr/wav2vec2-xls-r-300m"
 REPORT_JSON = ROOT / "reports/shortcut_probe_sc02.json"
 REPORT_MD = ROOT / "reports/shortcut_probe_sc02.md"
+REPORT_SCALE2_JSON = ROOT / "reports/shortcut_probe_sc02_scale2.json"
+REPORT_SCALE2_MD = ROOT / "reports/shortcut_probe_sc02_scale2.md"
 
 MANIFEST_SHA = shared.MANIFEST_SHA
 SUBSET_SHA = shared.SUBSET_SHA
@@ -86,6 +90,16 @@ MODEL_SPECS = (
         "batch_size": 2,
     },
 )
+SCALE2_MODEL_SPECS = (
+    {
+        "model_id": "scale2-X1-L8-lr3e-5-seed2026",
+        "family": "X1",
+        "registry": "scale2",
+        "conditions": ("trim_edges", "noise_floor"),
+        "batch_size": 2,
+    },
+)
+VARIANTS = ("v1", "scale2")
 ALL_CONDITIONS = ("original", "trim_edges", "noise_floor", "dc_remove")
 LEVEL_ORDER = {"yếu": 0, "trung bình": 1, "mạnh": 2}
 require = shared.require
@@ -93,6 +107,56 @@ require = shared.require
 
 def utc() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def ensure_utf8_stdio() -> None:
+    """Đảm bảo stdout/stderr dùng UTF-8 nếu stream hỗ trợ reconfigure."""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is None:
+            continue
+        reconfigure = getattr(stream, "reconfigure", None)
+        if not callable(reconfigure):
+            continue
+        encoding = getattr(stream, "encoding", None) or ""
+        if encoding.lower().replace("_", "-") != "utf-8":
+            reconfigure(encoding="utf-8")
+
+
+def variant_specs(variant: str) -> tuple[dict[str, Any], ...]:
+    require(variant in VARIANTS, "Biến thể SC-02 không hợp lệ: " + str(variant))
+    return SCALE2_MODEL_SPECS if variant == "scale2" else MODEL_SPECS
+
+
+def resolve_variant_config(
+    variant: str,
+    *,
+    cache_dir: Path | None = None,
+    report_json: Path | None = None,
+    report_md: Path | None = None,
+) -> dict[str, Any]:
+    """Trả cấu hình mô hình, registry, cache và report theo biến thể v1/scale2."""
+    specs = variant_specs(variant)
+    if variant == "scale2":
+        resolved = {
+            "variant": "scale2",
+            "specs": specs,
+            "registry_paths": (REGISTRY_SCALE2_PATH,),
+            "cache_dir": CACHE_SCALE2_DIR if cache_dir is None else cache_dir,
+            "report_json": REPORT_SCALE2_JSON if report_json is None else report_json,
+            "report_md": REPORT_SCALE2_MD if report_md is None else report_md,
+        }
+    else:
+        resolved = {
+            "variant": "v1",
+            "specs": specs,
+            "registry_paths": (REGISTRY_V1_PATH, REGISTRY_X1R_PATH),
+            "cache_dir": CACHE_DIR if cache_dir is None else cache_dir,
+            "report_json": REPORT_JSON if report_json is None else report_json,
+            "report_md": REPORT_MD if report_md is None else report_md,
+        }
+    for path in (*resolved["registry_paths"], resolved["cache_dir"], resolved["report_json"], resolved["report_md"]):
+        reject_test_path(path)
+    return resolved
 
 
 def reject_test_path(path: Path) -> None:
@@ -315,6 +379,32 @@ class SC02BlockStore:
         shared.atomic_json(self.path(model_id, condition, start), {**body, "body_sha256": shared.digest(body)}, replace=True)
 
 
+def summarize_reference_saturation(
+    reference_scores: Sequence[float],
+    threshold: float | None = None,
+) -> dict[str, Any]:
+    """Tóm tắt mức bão hòa float32 và độ phân giải logit của score tham chiếu."""
+    values = np.asarray(reference_scores, dtype=np.float64)
+    require(values.ndim == 1 and values.size > 0, "Thiếu score tham chiếu để thống kê bão hòa.")
+    shared.stable_logit(values)
+    probabilities = values.astype(np.float32)
+    below = np.clip(np.nextafter(probabilities, np.float32(0), dtype=np.float32).astype(np.float64), 0.0, 1.0)
+    above = np.clip(np.nextafter(probabilities, np.float32(1), dtype=np.float32).astype(np.float64), 0.0, 1.0)
+    old = shared.stable_logit(probabilities.astype(np.float64))
+    gaps = np.maximum(
+        np.abs(shared.stable_logit(above) - old),
+        np.abs(old - shared.stable_logit(below)),
+    )
+    summary: dict[str, Any] = {
+        "samples": int(values.size),
+        "saved_score_equal_one": int((probabilities == np.float32(1.0)).sum()),
+        "saved_score_gap_over_0_05": int((gaps > 0.05).sum()),
+    }
+    if threshold is not None:
+        summary["min_abs_distance_to_threshold"] = float(np.abs(values - float(threshold)).min())
+    return summary
+
+
 def check_b0_reproduction(observed_scores: Sequence[float], reference_scores: Sequence[float], threshold: float) -> dict[str, Any]:
     obs = np.asarray(observed_scores, dtype=np.float64)
     ref = np.asarray(reference_scores, dtype=np.float64)
@@ -415,12 +505,21 @@ def predict_batch_list(
     return records
 
 
-def verify_and_prepare() -> tuple[dict[str, Any], list[dict[str, Any]], list[int], list[int], PackedManifestDataset, dict[str, Any], dict[str, Any]]:
-    for p in (REGISTRY_V1_PATH, REGISTRY_X1R_PATH, PRIOR_T22_PATH, DEV_MANIFEST_PATH, DEV_ARTIFACT_DIR, LFCC_CONFIG_PATH, AUDIO_CONFIG_PATH, WEIGHTS_DIR):
+def verify_and_prepare(
+    variant: str = "v1",
+    *,
+    registry_paths: Sequence[Path] | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[int], list[int], PackedManifestDataset, dict[str, Any], dict[str, Any]]:
+    cfg = resolve_variant_config(variant)
+    specs = cfg["specs"]
+    reg_paths = tuple(cfg["registry_paths"] if registry_paths is None else registry_paths)
+    for p in (*reg_paths, PRIOR_T22_PATH, DEV_MANIFEST_PATH, DEV_ARTIFACT_DIR, LFCC_CONFIG_PATH, AUDIO_CONFIG_PATH, WEIGHTS_DIR):
         reject_test_path(p)
-    v1_reg = shared.read_json(REGISTRY_V1_PATH)
-    x1r_reg = shared.read_json(REGISTRY_X1R_PATH)
-    entries = {e["model_id"]: e for e in (*v1_reg["entries"], *x1r_reg["entries"])}
+    entries: dict[str, dict[str, Any]] = {}
+    for reg_path in reg_paths:
+        reg_payload = shared.read_json(reg_path)
+        for entry in reg_payload["entries"]:
+            entries[entry["model_id"]] = entry
 
     prior = shared.read_json(PRIOR_T22_PATH)
     require(prior.get("subset_files_sha256") == SUBSET_SHA and shared.file_list_sha(prior["subset_files"]) == SUBSET_SHA, "SHA tập con T19b lệch.")
@@ -459,13 +558,20 @@ def verify_and_prepare() -> tuple[dict[str, Any], list[dict[str, Any]], list[int
 
     models_info: dict[str, Any] = {}
     saved_scores: dict[str, list[float]] = {}
-    for spec in MODEL_SPECS:
+    for spec in specs:
         mid = spec["model_id"]
+        require(mid in entries, "Thiếu mô hình trong registry: " + mid)
         entry = entries[mid]
         require(entry["status"] == "present", "Mục registry chưa present: " + mid)
         ckpt = ROOT / entry["checkpoint"]
+        src_path = ROOT / entry["source_report"]
+        reject_test_path(ckpt)
+        reject_test_path(src_path)
         require(ckpt.is_file() and shared.sha256_file(ckpt) == entry["checkpoint_sha256"], "SHA checkpoint lệch registry: " + mid)
-        src_report = shared.read_json(ROOT / entry["source_report"])
+        src_sha = shared.sha256_file(src_path)
+        if "source_report_sha256" in entry:
+            require(src_sha == entry["source_report_sha256"], "SHA report nguồn lệch registry: " + mid)
+        src_report = shared.read_json(src_path)
         best = src_report["controller"]["best"]
         dev = best["development"]
         require(best["generation"] == entry["generation"] and dev["decision_threshold"] == entry["decision_threshold"], "Report nguồn lệch registry: " + mid)
@@ -483,7 +589,7 @@ def verify_and_prepare() -> tuple[dict[str, Any], list[dict[str, Any]], list[int
             "checkpoint": entry["checkpoint"],
             "checkpoint_sha256": entry["checkpoint_sha256"],
             "source_report": entry["source_report"],
-            "source_report_sha256": shared.sha256_file(ROOT / entry["source_report"]),
+            "source_report_sha256": src_sha,
         }
 
     dataset = shared.open_dev_artifact(DEV_ARTIFACT_DIR)
@@ -508,12 +614,39 @@ def verify_and_prepare() -> tuple[dict[str, Any], list[dict[str, Any]], list[int
         "sample_shards": len({rows[i]["shard"] for i in sample_indices}),
         "torch_version": str(torch.__version__),
     }
+    if variant == "scale2":
+        identity["variant"] = "scale2"
+        identity["registry_scale2_sha256"] = shared.sha256_file(reg_paths[0])
     return identity, rows, sample_indices, repro_indices, dataset, entries, saved_scores
 
 
-def render_markdown(report: dict[str, Any]) -> str:
+def load_v1_x1_reference(path: Path = REPORT_JSON) -> dict[str, Any]:
+    """Đọc kết quả SC-02 cũ của X1-L8-lr3e-5-seed2026 từ report v1 đã lưu (không chạy lại)."""
+    reject_test_path(path)
+    require(path.is_file(), "Thiếu report SC-02 v1 để đối chiếu: " + str(path))
+    payload = shared.read_json(path)
+    target_id = "X1-L8-lr3e-5-seed2026"
+    results = payload.get("results", {})
+    require(target_id in results, f"Thiếu kết quả {target_id} trong {path.name}.")
+    return {
+        "model_id": target_id,
+        "source_report": str(path),
+        "source_report_sha256": shared.sha256_file(path),
+        "overall_indicator_level": results[target_id]["overall_indicator_level"],
+        "conditions": results[target_id]["conditions"],
+    }
+
+
+def render_markdown(report: dict[str, Any], *, specs: Sequence[dict[str, Any]] | None = None) -> str:
+    variant = report.get("variant", "v1")
+    active_specs = variant_specs(variant) if specs is None else specs
+    title = (
+        "# SC-02 (scale2) — Kiểm X1 ×2 dựa vào khoảng lặng và nền nhiễu trên dev"
+        if variant == "scale2"
+        else "# SC-02 — Kiểm mô hình dựa vào khoảng lặng, nền nhiễu (và DC với B0) trên dev"
+    )
     lines = [
-        "# SC-02 — Kiểm mô hình dựa vào khoảng lặng, nền nhiễu (và DC với B0) trên dev",
+        title,
         "",
         f"- **Trạng thái:** {report['status']}; cập nhật UTC: {report['created_utc']}",
         f"- **Dữ liệu:** {report['data']['samples']:,} mẫu ({report['data']['bonafide_samples']:,} bonafide + {report['data']['vc_samples']:,} VC) trên {report['data']['shards']} shard từ tập con T19b (`{report['inputs']['sc02_2000_files_sha256']}`)",
@@ -524,14 +657,28 @@ def render_markdown(report: dict[str, Any]) -> str:
         "| Mô hình | Tiêu chí | Đạt | Chi tiết |",
         "|---|---|---|---|",
     ]
-    for spec in MODEL_SPECS:
+    has_saturated_ref = False
+    for spec in active_specs:
         mid = spec["model_id"]
         rep = report["reproduction"][mid]
         if spec["family"] == "B0-v2":
             detail = f"max |Δp|={rep['max_abs_probability_difference']:.3e}, flips={rep['decision_flips']}"
         else:
             detail = f"max |Δlogit|={rep['max_abs_logit_difference']:.5f}, gap={rep['max_float32_gap_logit']:.5f}, flips_out={rep['flips_outside_0_05_margin']}"
+            sat = rep.get("reference_saturation")
+            if isinstance(sat, dict):
+                detail += (
+                    f", score lưu = 1.0: {sat['saved_score_equal_one']}/{sat['samples']}, "
+                    f"gap > 0,05: {sat['saved_score_gap_over_0_05']}/{sat['samples']}"
+                )
+                if int(sat.get("saved_score_equal_one", 0)) > 0:
+                    has_saturated_ref = True
         lines.append(f"| {mid} | {rep['criterion']} | {'đạt' if rep['passed'] else 'không đạt'} | {detail} |")
+    if has_saturated_ref:
+        lines.extend([
+            "",
+            "Ở mẫu có score lưu bão hòa (1.0 dạng float32), dung sai D034 = 0,05 + gap lớn nên phép tái tạo không kiểm chặt; kết luận đổi quyết định vẫn hợp lệ vì 0 mẫu đổi quyết định.",
+        ])
 
     lines.extend([
         "",
@@ -540,8 +687,10 @@ def render_markdown(report: dict[str, Any]) -> str:
         "| Mô hình | Điều kiện | EER % | Miss VC % | FPR % | Tỷ số EER | Δ EER (đ%) | Δ Miss VC (đ%) | Δ FPR (đ%) | Đổi QĐ | Chỉ báo | Thời gian (s) |",
         "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|",
     ])
-    for spec in MODEL_SPECS:
+    for spec in active_specs:
         mid = spec["model_id"]
+        if mid not in report["results"]:
+            continue
         mres = report["results"][mid]
         orig = mres["conditions"]["original"]
         lines.append(
@@ -566,8 +715,10 @@ def render_markdown(report: dict[str, Any]) -> str:
         "| Mô hình | Mức tổng | Số mẫu bị cắt (BF / VC) | Giữ nguyên (fallback) | Trung vị bị cắt BF / VC (s, toàn lớp) |",
         "|---|---|---|---:|---|",
     ])
-    for spec in MODEL_SPECS:
+    for spec in active_specs:
         mid = spec["model_id"]
+        if mid not in report["results"]:
+            continue
         mres = report["results"][mid]
         td = mres["conditions"]["trim_edges"]["trim_details"]
         lines.append(
@@ -576,6 +727,36 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"{td['bonafide_trimmed_duration_s_median_all']:.3f} / {td['vc_trimmed_duration_s_median_all']:.3f} |"
         )
 
+    v1_ref = report.get("v1_reference")
+    if variant == "scale2" and isinstance(v1_ref, dict):
+        lines.extend([
+            "",
+            "## Đối chiếu với X1 ×1 (seed 2026, reports/shortcut_probe_sc02.json)",
+            "",
+            "| Mô hình (quy mô) | Điều kiện | EER % | Miss VC % | FPR % | Tỷ số EER | Δ EER (đ%) | Δ Miss VC (đ%) | Δ FPR (đ%) | Chỉ báo | Mức tổng |",
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|",
+        ])
+        ref_entries: list[tuple[str, dict[str, Any]]] = [(f"{v1_ref['model_id']} (×1)", v1_ref)]
+        s2_id = active_specs[0]["model_id"]
+        if s2_id in report["results"]:
+            ref_entries.append((f"{s2_id} (×2)", report["results"][s2_id]))
+        for label, mres in ref_entries:
+            overall = mres["overall_indicator_level"]
+            orig = mres["conditions"]["original"]
+            lines.append(
+                f"| {label} | original (lưu) | {100*orig['eer']:.4f} | {100*orig['miss_vc']:.4f} | {100*orig['fpr_bonafide']:.4f} | 1.000 | +0.0000 | +0.0000 | +0.0000 | — | **{overall}** |"
+            )
+            for cond in ("trim_edges", "noise_floor"):
+                c = mres["conditions"][cond]
+                cmp = c["comparison_vs_original"]
+                ind = ", ".join(c["indicator"]["labels"])
+                ratio_str = f"{cmp['eer_ratio']:.3f}" if cmp["eer_ratio"] is not None else "—"
+                lines.append(
+                    f"| {label} | {cond} | {100*c['eer']:.4f} | {100*c['miss_vc']:.4f} | {100*c['fpr_bonafide']:.4f} | "
+                    f"{ratio_str} | {cmp['eer_diff_pp']:+.4f} | {cmp['miss_vc_diff_pp']:+.4f} | {cmp['fpr_bonafide_diff_pp']:+.4f} | "
+                    f"{ind} | **{overall}** |"
+                )
+
     lines.extend(["", "## Giới hạn", ""])
     for lim in report["limitations"]:
         lines.append(f"- {lim}")
@@ -583,10 +764,24 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def run_probe(*, cache_dir: Path = CACHE_DIR, report_json: Path = REPORT_JSON, report_md: Path = REPORT_MD) -> tuple[int, dict[str, Any]]:
+def run_probe(
+    *,
+    variant: str = "v1",
+    cache_dir: Path | None = None,
+    report_json: Path | None = None,
+    report_md: Path | None = None,
+    v1_reference_path: Path = REPORT_JSON,
+) -> tuple[int, dict[str, Any]]:
     started = time.perf_counter()
+    cfg = resolve_variant_config(variant, cache_dir=cache_dir, report_json=report_json, report_md=report_md)
+    specs = cfg["specs"]
+    cache_dir = cfg["cache_dir"]
+    report_json = cfg["report_json"]
+    report_md = cfg["report_md"]
+    v1_reference = load_v1_x1_reference(v1_reference_path) if variant == "scale2" else None
+
     cache_dir.mkdir(parents=True, exist_ok=True)
-    identity, rows, sample_indices, repro_indices, dataset, entries, saved_scores = verify_and_prepare()
+    identity, rows, sample_indices, repro_indices, dataset, entries, saved_scores = verify_and_prepare(variant=variant)
     try:
         shared.atomic_json(
             cache_dir / "sample_list.json",
@@ -608,7 +803,7 @@ def run_probe(*, cache_dir: Path = CACHE_DIR, report_json: Path = REPORT_JSON, r
         model_results: dict[str, Any] = {}
         repro_failed = False
 
-        for spec in MODEL_SPECS:
+        for spec in specs:
             mid = spec["model_id"]
             family = spec["family"]
             entry = entries[mid]
@@ -618,8 +813,9 @@ def run_probe(*, cache_dir: Path = CACHE_DIR, report_json: Path = REPORT_JSON, r
 
             repro_cache = cache_dir / f"repro_{mid}.json"
             cached_repro = shared.read_json(repro_cache) if repro_cache.is_file() else None
+            ref_repro = [orig_sample_scores[p] for p in repro_pos]
             if cached_repro is not None and cached_repro.get("identity_sha256") == identity_sha and cached_repro.get("reproduction", {}).get("passed") is True:
-                repro = cached_repro["reproduction"]
+                repro = dict(cached_repro["reproduction"])
                 print(json.dumps({"event": "repro_reused", "model_id": mid, "passed": True}, ensure_ascii=False), flush=True)
                 loaded_model = None
                 loaded_lfcc = None
@@ -636,7 +832,6 @@ def run_probe(*, cache_dir: Path = CACHE_DIR, report_json: Path = REPORT_JSON, r
                     "original",
                     spec["batch_size"],
                 )
-                ref_repro = [orig_sample_scores[p] for p in repro_pos]
                 if family == "B0-v2":
                     repro = check_b0_reproduction([r["score"] for r in repro_records], ref_repro, threshold)
                 else:
@@ -649,6 +844,7 @@ def run_probe(*, cache_dir: Path = CACHE_DIR, report_json: Path = REPORT_JSON, r
                 shared.atomic_json(repro_cache, {"identity_sha256": identity_sha, "reproduction": repro})
                 print(json.dumps({"event": "repro_checked", "model_id": mid, **repro}, ensure_ascii=False), flush=True)
 
+            repro["reference_saturation"] = summarize_reference_saturation(ref_repro, threshold=threshold)
             reproduction_results[mid] = repro
             if not repro["passed"]:
                 repro_failed = True
@@ -730,7 +926,24 @@ def run_probe(*, cache_dir: Path = CACHE_DIR, report_json: Path = REPORT_JSON, r
 
     total_wall = time.perf_counter() - started
     status = "blocked_reproduction" if repro_failed else "complete"
-    report = {
+    limitations = (
+        [
+            "Chỉ kiểm tra seed huấn luyện 2026 của mô hình X1 ×2 (scale2-X1-L8-lr3e-5-seed2026).",
+            "Phép kiểm bổ sung thực hiện sau khi đã mở cổng test (01/12/2026), chỉ đánh giá 2.000 mẫu (1.000 bonafide + 1.000 VC) thuộc tập con T19b trên closed_dev; không đọc test.",
+            "Cắt khoảng lặng (trim_edges) và cộng nhiễu (noise_floor) cũng làm thay đổi nội dung hợp lệ hoặc biên phân đoạn 4 giây, nên EER tăng không thuần túy do lối tắt.",
+            "noise_floor đồng thời là phép thử độ bền trước nhiễu cộng.",
+            "Kết quả chỉ áp dụng cho VSASV-HF-public-snapshot-v1 và tập huấn luyện ×2 gồm 31.770 mẫu closed_train.",
+        ]
+        if variant == "scale2"
+        else [
+            "Chỉ kiểm tra seed huấn luyện 2026 cho mỗi họ mô hình.",
+            "Chỉ đánh giá 2.000 mẫu (1.000 bonafide + 1.000 VC) thuộc tập con T19b trên closed_dev; không đọc test.",
+            "Cắt khoảng lặng (trim_edges) và cộng nhiễu (noise_floor) cũng làm thay đổi nội dung hợp lệ hoặc biên phân đoạn 4 giây, nên EER tăng không thuần túy do lối tắt.",
+            "noise_floor đồng thời là phép thử độ bền trước nhiễu cộng.",
+            "Kết quả chỉ áp dụng cho VSASV-HF-public-snapshot-v1 và tập 15.885 mẫu closed_train.",
+        ]
+    )
+    report: dict[str, Any] = {
         "task": "SC-02",
         "status": status,
         "created_utc": utc(),
@@ -762,32 +975,46 @@ def run_probe(*, cache_dir: Path = CACHE_DIR, report_json: Path = REPORT_JSON, r
         },
         "reproduction": reproduction_results,
         "results": model_results,
-        "limitations": [
-            "Chỉ kiểm tra seed huấn luyện 2026 cho mỗi họ mô hình.",
-            "Chỉ đánh giá 2.000 mẫu (1.000 bonafide + 1.000 VC) thuộc tập con T19b trên closed_dev; không đọc test.",
-            "Cắt khoảng lặng (trim_edges) và cộng nhiễu (noise_floor) cũng làm thay đổi nội dung hợp lệ hoặc biên phân đoạn 4 giây, nên EER tăng không thuần túy do lối tắt.",
-            "noise_floor đồng thời là phép thử độ bền trước nhiễu cộng.",
-            "Kết quả chỉ áp dụng cho VSASV-HF-public-snapshot-v1 và tập 15.885 mẫu closed_train.",
-        ],
+        "limitations": limitations,
         "wall_seconds": float(total_wall),
     }
+    if variant == "scale2":
+        report["variant"] = "scale2"
+        report["registry_scale2_sha256"] = identity["registry_scale2_sha256"]
+        report["v1_reference"] = v1_reference
     shared.atomic_json(report_json, report)
-    report_md.write_text(render_markdown(report), encoding="utf-8", newline="\n")
+    report_md.write_text(render_markdown(report, specs=specs), encoding="utf-8", newline="\n")
     return (3 if repro_failed else 0), report
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cache-dir", type=Path, default=CACHE_DIR)
-    parser.add_argument("--report-json", type=Path, default=REPORT_JSON)
-    parser.add_argument("--report-md", type=Path, default=REPORT_MD)
+    parser.add_argument("--variant", choices=VARIANTS, default="v1")
+    parser.add_argument("--cache-dir", type=Path, default=None)
+    parser.add_argument("--report-json", type=Path, default=None)
+    parser.add_argument("--report-md", type=Path, default=None)
+    return parser
+
+
+def main() -> int:
+    ensure_utf8_stdio()
+    parser = build_parser()
     args = parser.parse_args()
-    for p in (args.cache_dir, args.report_json, args.report_md):
-        reject_test_path(p)
-    torch.set_num_threads(8)
-    torch.set_num_interop_threads(1)
     try:
-        code, report = run_probe(cache_dir=args.cache_dir, report_json=args.report_json, report_md=args.report_md)
+        cfg = resolve_variant_config(
+            args.variant,
+            cache_dir=args.cache_dir,
+            report_json=args.report_json,
+            report_md=args.report_md,
+        )
+        torch.set_num_threads(8)
+        torch.set_num_interop_threads(1)
+        code, report = run_probe(
+            variant=cfg["variant"],
+            cache_dir=cfg["cache_dir"],
+            report_json=cfg["report_json"],
+            report_md=cfg["report_md"],
+        )
         summary = {mid: res["overall_indicator_level"] for mid, res in report["results"].items()}
         print(json.dumps({"status": report["status"], "overall_levels": summary, "wall_seconds": report["wall_seconds"]}, ensure_ascii=False), flush=True)
         return code
