@@ -570,3 +570,25 @@ Mỗi mô hình × điều kiện chấm đúng một lần qua file cấp phép
 **Sự cố:** lần chạy B0 ×1 bằng cấp phép `permit_test_v1_b0` ngày 30/11/2026 dừng trước khi chấm, với lỗi "Artifact closed_test chỉ được mở với allow_test=True". Nguyên nhân: `open_split_paths` trong `scripts/evaluate_full_split.py` tạo `PackedManifestDataset` mà không truyền `allow_test`, nên mọi lần chấm test (đường cũ và đường cấp phép) đều bị chặn ở bước mở dữ liệu. Lỗi chưa từng lộ vì các phép thử trước chỉ chạy dev hoặc thay hàm mở dữ liệu bằng mô phỏng. Không file kết quả test nào được tạo và không score nào được ghi; 18 khóa và 5 cấp phép giữ nguyên.
 
 **Xử lý:** sửa `open_split_paths` để truyền `allow_test=True` khi split là test. Kiểm cổng, khóa và cấp phép vẫn chạy trước khi mở dữ liệu. Thêm test đầu-cuối trên artifact test tổng hợp, đưa snapshot source mới lên Drive cho Colab, rồi chạy lại với đúng các cấp phép đã ghi, theo D037 mục 5 vì lần chạy dừng trước khi ghi score. Không đổi metric, threshold, registry, cấp phép hay giao thức.
+
+## 2026-12-02 — D038: Biến thể X1 có tăng cường khoảng lặng và nền nhiễu (X1A), thí nghiệm khám phá trên dev
+
+**Xác nhận:** người dùng duyệt ngày 02/12/2026, nguyên văn "Duyệt D038", cho bản nháp do Claude trình bày trong cuộc trò chuyện.
+
+**Bối cảnh:** SC-02 trên dev cho thấy X1 có dấu hiệu dựa vào khoảng lặng hoặc nền nhiễu. X1 ×1 seed 2026 ở mức "trung bình", noise_floor làm FPR bonafide tăng 4,4 điểm % (`reports/shortcut_probe_sc02.json`). X1 ×2 seed 2026 ở mức "mạnh", noise_floor làm 9% mẫu VC bị bỏ sót (`reports/shortcut_probe_sc02_scale2.json`). Quyết định này được ghi sau khi đã mở cổng và xem kết quả test-full (01/12/2026), nên X1A là thí nghiệm khám phá hậu nghiệm và không thay kết quả chính của D032, D035, D036.
+
+**Quyết định:**
+
+1. **Mô hình.** `run_id` = `X1-L8-lr3e-5-aug` (X1A). Cấu hình giống hệt X1 cuối theo D028/D029: mở 8 tầng, lr encoder 3e-5, lr classifier 1e-3, batch 16, Adam, float32, trần 10 epoch, patience 2, chọn best theo EER dev-full. Train ×1 (15.885 mẫu). Seed huấn luyện 2026, seed dữ liệu 2026. Chỉ 1 seed; seed 2027 và 2028 chỉ chạy nếu còn quota và chưa qua mốc khóa ở mục 7.
+2. **Tăng cường (chỉ khi train).** Áp trên waveform gốc đầy đủ sau peak và trước random crop 4 giây, rồi peak lại. Mỗi mẫu được biến đổi độc lập; bộ sinh ngẫu nhiên lấy seed từ (seed huấn luyện, epoch, source_index), giống crop stream hiện có. (a) Với xác suất 0,5: cắt khoảng lặng đầu và cuối theo định nghĩa khung của trim_edges trong SC-02 (khung 400, bước 160); ngưỡng lặng lấy ngẫu nhiên đều trong [max − 50 dB, max − 30 dB]; giữ nguyên mẫu nếu toàn lặng hoặc còn dưới 400 mẫu. (b) Độc lập với (a), với xác suất 0,5: cộng nhiễu trắng Gauss có công suất bằng (năng lượng khung lớn nhất − L) dB, với L lấy ngẫu nhiên đều trong [40, 60]. Áp cho mọi lớp như nhau. Dev và test giữ nguyên pipeline. Tham số tăng cường nằm trong identity của X1A. Không sửa `configs/audio.json`.
+3. **Đánh giá (chỉ dev).** (a) EER dev-full của checkpoint best, threshold tại EER dev-full của chính checkpoint đó. (b) SC-02 trên đúng 2.000 mẫu T19b với trim_edges và noise_floor (−45 dB) như SC-02 hiện hành. (c) Điều kiện giữ riêng `noise_floor_30`: nhiễu ở −30 dB, mạnh hơn mọi mức có trong train; chấm cho cả X1A và X1 ×1 seed 2026 để so sánh. Ngưỡng chỉ báo giữ nguyên theo D031/SC-02.
+4. **Tiêu chí đăng ký trước.** X1A được coi là giảm phụ thuộc khi đạt đồng thời: (i) EER dev-full ≤ EER của X1 ×1 seed 2026 + 0,30 điểm %, tức ≤ 1,116211%; (ii) mức chỉ báo tổng SC-02 thấp hơn ít nhất một bậc so với X1 ×1 seed 2026 ("trung bình"); (iii) ở `noise_floor_30`, mức chỉ báo không cao hơn X1 ×1 seed 2026. Mọi kết quả, đạt hay không đạt, đều được báo cáo.
+5. **Không chấm test.** X1A không được đăng ký vào registry nào, không có cấp phép và khóa test. Muốn chấm test thì phải có quyết định mới, và kết quả vẫn chỉ là hậu nghiệm.
+6. **Môi trường.** Kaggle T4 theo pipeline của D028/D033; ước tính khoảng 7,5–10,5 GPU-giờ cho 1 seed. Đọc quota qua API trước và sau mỗi phiên. SC-02 chạy CPU cục bộ, do người dùng chạy trong PowerShell riêng.
+7. **Mốc khóa.** Ngày 15/12/2026 dừng mọi thí nghiệm X1A. Phần nào chưa xong được báo cáo là chưa hoàn tất.
+
+**Lý do:** X1A xử lý trực tiếp hạn chế lớn nhất do SC-02 phát hiện. Huấn luyện 1 seed và chỉ đánh giá trên dev giữ chi phí trong khoảng một tuần quota, không ảnh hưởng tiến độ báo cáo, và không tạo thêm lần đọc test.
+
+**Giới hạn:** tăng cường dùng cùng họ biến đổi với SC-02, nên mục 3(b) chủ yếu đo độ bất biến với chính các biến đổi đó, không phải phép thử độc lập. Điều kiện `noise_floor_30` chỉ giữ riêng một phần, vì vẫn là nhiễu trắng. Chỉ 1 seed, nên không ước lượng được dao động giữa các seed. Không tinh chỉnh xác suất hay mức tăng cường. Không loại trừ được các lối tắt khác.
+
+**Không thay đổi:** D028, D029, D031, D032 (registry và kết quả test giữ nguyên), D034, D035, D036, D037; metadata, split, seed dữ liệu 2026, `configs/audio.json`.
