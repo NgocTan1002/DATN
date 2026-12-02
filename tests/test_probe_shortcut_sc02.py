@@ -1,6 +1,7 @@
 """Kiểm thử đơn vị cho scripts/probe_shortcut_sc02.py dùng fixture tổng hợp nhỏ."""
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import math
@@ -13,7 +14,9 @@ from unittest import mock
 import numpy as np
 import torch
 
+from scripts import audit_shortcut_features as sc01
 from scripts import probe_shortcut_sc02 as sc02
+from src.data.amplitude import apply_amplitude_policy
 
 
 class ShortcutProbeSC02Tests(unittest.TestCase):
@@ -375,6 +378,277 @@ class ShortcutProbeSC02Tests(unittest.TestCase):
         md_zero = sc02.render_markdown(base_report)
         self.assertIn("score lưu = 1.0: 0/200, gap > 0,05: 91/200", md_zero)
         self.assertNotIn("dung sai D034 = 0,05 + gap lớn", md_zero)
+
+    def test_noise_floor_30_power_seed_and_bit_exact_noise_floor(self) -> None:
+        t = np.arange(32000, dtype=np.float32) / sc02.SAMPLE_RATE
+        wave = np.sin(2.0 * np.pi * 1000.0 * t).astype(np.float32)
+        fname = "id00001/00001.wav"
+
+        # Kiểm noise_floor trùng từng bit với công thức gốc (45 dB)
+        base_full = apply_amplitude_policy(torch.from_numpy(wave.copy()), "peak").waveform
+        max_energy_db = float(np.max(sc01.compute_frame_energies_db(base_full.numpy())))
+        ref_std_45 = math.sqrt(10.0 ** ((max_energy_db - 45.0) / 10.0))
+        ref_noise_45 = np.random.default_rng(sc02.noise_seed_for_file(fname)).normal(
+            loc=0.0, scale=ref_std_45, size=base_full.numel()
+        )
+        ref_noisy_45 = (base_full.numpy().astype(np.float64) + ref_noise_45).astype(np.float32)
+        ref_out_45 = apply_amplitude_policy(torch.from_numpy(ref_noisy_45), "peak").waveform
+
+        out45_a, meta45_a = sc02.apply_full_transform(wave, "noise_floor", fname)
+        out45_b, _ = sc02.apply_full_transform(wave, "noise_floor", fname)
+        self.assertTrue(torch.equal(out45_a, out45_b))
+        self.assertTrue(torch.equal(out45_a, ref_out_45))
+
+        # Kiểm noise_floor_30 tất định, dùng cùng seed với noise_floor và công suất -30 dB trong 0,5 dB
+        out30_a, meta30_a = sc02.apply_full_transform(wave, "noise_floor_30", fname)
+        out30_b, _ = sc02.apply_full_transform(wave, "noise_floor_30", fname)
+        out30_other, _ = sc02.apply_full_transform(wave, "noise_floor_30", "id00001/00002.wav")
+        self.assertTrue(torch.equal(out30_a, out30_b))
+        self.assertFalse(torch.equal(out30_a, out30_other))
+        self.assertAlmostEqual(meta30_a["noise_offset_db"], 30.0, places=12)
+
+        # Kiểm mức nhiễu thực tế trên thành phần nhiễu cộng vào đúng max_energy_db - 30 dB (trong 0,5 dB)
+        ref_noise_30 = np.random.default_rng(sc02.noise_seed_for_file(fname)).normal(
+            loc=0.0, scale=meta30_a["noise_std"], size=base_full.numel()
+        )
+        measured_noise_db = 10.0 * math.log10(float(np.mean(ref_noise_30 ** 2)))
+        self.assertAlmostEqual(measured_noise_db, max_energy_db - 30.0, delta=0.5)
+        self.assertAlmostEqual(meta30_a["noise_std"] / meta45_a["noise_std"], 10.0 ** (15.0 / 20.0), places=6)
+
+    def test_x1a_variant_config_preserves_v1_and_scale2_and_rejects_closed_test(self) -> None:
+        self.assertEqual(sc02.VARIANTS, ("v1", "scale2", "x1a"))
+        self.assertEqual(sc02.build_parser().parse_args([]).variant, "v1")
+        self.assertFalse(sc02.build_parser().parse_args([]).verify_only)
+        self.assertTrue(sc02.build_parser().parse_args(["--variant", "x1a", "--verify-only"]).verify_only)
+
+        # v1 và scale2 giữ nguyên
+        cfg_v1 = sc02.resolve_variant_config("v1")
+        self.assertEqual(len(cfg_v1["specs"]), 3)
+        self.assertEqual(cfg_v1["cache_dir"], sc02.CACHE_DIR)
+        cfg_s2 = sc02.resolve_variant_config("scale2")
+        self.assertEqual(len(cfg_s2["specs"]), 1)
+        self.assertEqual(cfg_s2["cache_dir"], sc02.CACHE_SCALE2_DIR)
+
+        cfg_x1a = sc02.resolve_variant_config("x1a")
+        self.assertEqual(cfg_x1a["variant"], "x1a")
+        self.assertEqual(cfg_x1a["cache_dir"], sc02.CACHE_X1A_DIR)
+        self.assertEqual(cfg_x1a["report_json"], sc02.REPORT_X1A_JSON)
+        self.assertEqual(cfg_x1a["report_md"], sc02.REPORT_X1A_MD)
+        self.assertEqual(
+            [s["model_id"] for s in cfg_x1a["specs"]],
+            ["X1-L8-lr3e-5-aug-seed2026", "X1-L8-lr3e-5-seed2026"],
+        )
+        self.assertEqual(cfg_x1a["specs"][0]["family"], "X1A")
+        self.assertEqual(cfg_x1a["specs"][0]["conditions"], ("trim_edges", "noise_floor", "noise_floor_30"))
+        self.assertEqual(cfg_x1a["specs"][0]["overall_conditions"], ("trim_edges", "noise_floor"))
+        self.assertEqual(cfg_x1a["specs"][1]["conditions"], ("noise_floor_30",))
+
+        # prepare_model_segment xử lý X1A như X1 (không lowpass)
+        sig = torch.linspace(-0.5, 0.5, 64000, dtype=torch.float32)
+        self.assertTrue(torch.equal(sc02.prepare_model_segment(sig, "X1A"), sc02.prepare_model_segment(sig, "X1")))
+
+        for kw in ("cache_dir", "report_json", "report_md", "x1a_latest_path", "x1a_report_path", "v1_frozen_registry_path"):
+            with self.subTest(kw=kw), self.assertRaisesRegex(ValueError, "dữ liệu test"):
+                sc02.resolve_variant_config("x1a", **{kw: Path("reports/closed_test_x1a.json")})
+
+    def test_x1a_overall_ignores_noise_floor_30_and_d038_criteria_boundaries(self) -> None:
+        x1a_spec = sc02.X1A_MODEL_SPECS[0]
+        conds = {
+            "trim_edges": {"indicator": {"level": "yếu"}},
+            "noise_floor": {"indicator": {"level": "yếu"}},
+            "noise_floor_30": {"indicator": {"level": "mạnh"}},
+        }
+        self.assertEqual(sc02.compute_overall_indicator_level(x1a_spec, conds), "yếu")
+
+        # Đạt cả 3 tiêu chí tại biên EER = 1.116211% và noise_floor_30 bằng mức X1
+        c_pass = sc02.compute_d038_criteria(
+            x1a_dev_eer=0.01116211,
+            x1a_overall_level="yếu",
+            x1_v1_overall_level="trung bình",
+            x1a_nf30_level="mạnh",
+            x1_nf30_level="mạnh",
+        )
+        self.assertTrue(c_pass["eer_dev_full"]["passed"])
+        self.assertTrue(c_pass["sc02_overall"]["passed"])
+        self.assertTrue(c_pass["noise_floor_30"]["passed"])
+        self.assertTrue(c_pass["all_passed"])
+
+        # EER vượt ngưỡng một chút -> (i) không đạt
+        c_fail_eer = sc02.compute_d038_criteria(
+            x1a_dev_eer=0.01116212,
+            x1a_overall_level="yếu",
+            x1_v1_overall_level="trung bình",
+            x1a_nf30_level="yếu",
+            x1_nf30_level="mạnh",
+        )
+        self.assertFalse(c_fail_eer["eer_dev_full"]["passed"])
+        self.assertFalse(c_fail_eer["all_passed"])
+
+        # Mức tổng SC-02 bằng X1 ("trung bình" == "trung bình") -> (ii) không đạt
+        c_fail_overall = sc02.compute_d038_criteria(
+            x1a_dev_eer=0.009,
+            x1a_overall_level="trung bình",
+            x1_v1_overall_level="trung bình",
+            x1a_nf30_level="trung bình",
+            x1_nf30_level="trung bình",
+        )
+        self.assertFalse(c_fail_overall["sc02_overall"]["passed"])
+        self.assertFalse(c_fail_overall["all_passed"])
+
+        # noise_floor_30 cao hơn X1 -> (iii) không đạt
+        c_fail_nf30 = sc02.compute_d038_criteria(
+            x1a_dev_eer=0.009,
+            x1a_overall_level="yếu",
+            x1_v1_overall_level="trung bình",
+            x1a_nf30_level="mạnh",
+            x1_nf30_level="trung bình",
+        )
+        self.assertFalse(c_fail_nf30["noise_floor_30"]["passed"])
+        self.assertFalse(c_fail_nf30["all_passed"])
+
+    def test_build_x1a_entry_validation_and_markdown_rendering(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_dir = root / "checkpoints/xlsr_X1-L8-lr3e-5-aug_seed2026"
+            gen = "g-testbest0001"
+            gen_dir = run_dir / gen
+            gen_dir.mkdir(parents=True, exist_ok=True)
+            ckpt_path = gen_dir / "checkpoint.pt"
+            ckpt_bytes = b"synthetic-checkpoint-bytes"
+            ckpt_path.write_bytes(ckpt_bytes)
+            ckpt_sha = hashlib.sha256(ckpt_bytes).hexdigest()
+
+            latest_path = run_dir / "LATEST.json"
+            report_path = root / "reports/xlsr_X1-L8-lr3e-5-aug_seed2026.json"
+            report_path.parent.mkdir(parents=True, exist_ok=True)
+
+            base_latest = {"best": {"generation": gen, "checkpoint_sha256": ckpt_sha}}
+            base_report: dict[str, object] = {
+                "status": "early_stopped",
+                "use_test": False,
+                "development_samples": 38777,
+                "identity": {
+                    "run_id": "X1-L8-lr3e-5-aug",
+                    "train_augmentation": {"decision": "D038"},
+                },
+                "checkpoints": {"best": {"generation": gen, "checkpoint_sha256": ckpt_sha}},
+                "controller": {
+                    "best": {
+                        "generation": gen,
+                        "epoch": 2,
+                        "development": {
+                            "eer": 0.0147,
+                            "decision_threshold": 0.0958,
+                            "threshold_source": "development_eer",
+                        },
+                    }
+                },
+            }
+            latest_path.write_text(json.dumps(base_latest), encoding="utf-8")
+            report_path.write_text(json.dumps(base_report), encoding="utf-8")
+
+            entry = sc02.build_x1a_entry(latest_path, report_path)
+            self.assertEqual(entry["model_id"], "X1-L8-lr3e-5-aug-seed2026")
+            self.assertEqual(entry["checkpoint_sha256"], ckpt_sha)
+            self.assertAlmostEqual(entry["dev_eer"], 0.0147, places=12)
+
+            # Sai SHA checkpoint -> từ chối
+            bad_latest = {"best": {"generation": gen, "checkpoint_sha256": "0" * 64}}
+            latest_path.write_text(json.dumps(bad_latest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "SHA checkpoint.pt"):
+                sc02.build_x1a_entry(latest_path, report_path)
+            latest_path.write_text(json.dumps(base_latest), encoding="utf-8")
+
+            # use_test=True -> từ chối
+            bad_report = json.loads(json.dumps(base_report))
+            bad_report["use_test"] = True
+            report_path.write_text(json.dumps(bad_report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "use_test"):
+                sc02.build_x1a_entry(latest_path, report_path)
+
+            # threshold_source khác -> từ chối
+            bad_report = json.loads(json.dumps(base_report))
+            bad_report["controller"]["best"]["development"]["threshold_source"] = "manual"
+            report_path.write_text(json.dumps(bad_report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "threshold_source"):
+                sc02.build_x1a_entry(latest_path, report_path)
+
+            # generation lệch -> từ chối
+            bad_report = json.loads(json.dumps(base_report))
+            bad_report["controller"]["best"]["generation"] = "g-other"
+            report_path.write_text(json.dumps(bad_report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Generation best"):
+                sc02.build_x1a_entry(latest_path, report_path)
+
+        # Kiểm render_markdown cho biến thể x1a (không lỗi khi X1 không có trim_edges)
+        x1a_id = "X1-L8-lr3e-5-aug-seed2026"
+        x1_id = "X1-L8-lr3e-5-seed2026"
+        nf30_cond = {
+            "eer": 0.04,
+            "miss_vc": 0.05,
+            "fpr_bonafide": 0.03,
+            "comparison_vs_original": {
+                "eer_ratio": 2.5,
+                "eer_diff_pp": 2.4,
+                "miss_vc_diff_pp": 3.5,
+                "fpr_bonafide_diff_pp": 1.5,
+                "decision_flips": {"total": 70},
+            },
+            "indicator": {"level": "trung bình", "poor_robustness": False, "labels": ["trung bình"]},
+        }
+        x1a_report_obj = {
+            "variant": "x1a",
+            "status": "complete",
+            "created_utc": "2026-12-02T10:00:00+00:00",
+            "inputs": {"sc02_2000_files_sha256": "a" * 64},
+            "data": {"samples": 2000, "bonafide_samples": 1000, "vc_samples": 1000, "shards": 148},
+            "reproduction": {
+                x1a_id: {"criterion": "D034", "passed": True, "max_abs_logit_difference": 0.01, "max_float32_gap_logit": 0.02, "flips_outside_0_05_margin": 0},
+                x1_id: {"criterion": "D034", "passed": True, "max_abs_logit_difference": 0.01, "max_float32_gap_logit": 0.02, "flips_outside_0_05_margin": 0},
+            },
+            "results": {
+                x1a_id: {
+                    "overall_indicator_level": "yếu",
+                    "conditions": {
+                        "original": {"eer": 0.016, "miss_vc": 0.015, "fpr_bonafide": 0.015},
+                        "trim_edges": {
+                            "eer": 0.017, "miss_vc": 0.02, "fpr_bonafide": 0.015,
+                            "comparison_vs_original": {"eer_ratio": 1.06, "eer_diff_pp": 0.1, "miss_vc_diff_pp": 0.5, "fpr_bonafide_diff_pp": 0.0, "decision_flips": {"total": 5}},
+                            "indicator": {"level": "yếu", "poor_robustness": False, "labels": ["yếu"]},
+                            "trim_details": {"bonafide_trimmed_count": 144, "vc_trimmed_count": 922, "fallback_kept_count": 0, "bonafide_trimmed_duration_s_median_all": 0.0, "vc_trimmed_duration_s_median_all": 1.47},
+                        },
+                        "noise_floor": {
+                            "eer": 0.018, "miss_vc": 0.02, "fpr_bonafide": 0.016,
+                            "comparison_vs_original": {"eer_ratio": 1.125, "eer_diff_pp": 0.2, "miss_vc_diff_pp": 0.5, "fpr_bonafide_diff_pp": 0.1, "decision_flips": {"total": 6}},
+                            "indicator": {"level": "yếu", "poor_robustness": False, "labels": ["yếu"]},
+                        },
+                        "noise_floor_30": nf30_cond,
+                    },
+                    "timing": {"trim_edges": 10.0, "noise_floor": 10.0, "noise_floor_30": 10.0},
+                },
+                x1_id: {
+                    "overall_indicator_level": "trung bình",
+                    "conditions": {
+                        "original": {"eer": 0.012, "miss_vc": 0.011, "fpr_bonafide": 0.012},
+                        "noise_floor_30": nf30_cond,
+                    },
+                    "timing": {"noise_floor_30": 10.0},
+                },
+            },
+            "d038_criteria": sc02.compute_d038_criteria(
+                x1a_dev_eer=0.0147,
+                x1a_overall_level="yếu",
+                x1_v1_overall_level="trung bình",
+                x1a_nf30_level="trung bình",
+                x1_nf30_level="trung bình",
+            ),
+            "limitations": ["Thí nghiệm hậu nghiệm D038."],
+        }
+        md_x1a = sc02.render_markdown(x1a_report_obj)
+        self.assertIn("SC-02 (X1A / D038)", md_x1a)
+        self.assertIn("Tiêu chí đăng ký trước D038", md_x1a)
+        self.assertIn("noise_floor_30", md_x1a)
+        self.assertIn("không đạt", md_x1a)
 
 
 if __name__ == "__main__":

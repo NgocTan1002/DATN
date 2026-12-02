@@ -35,7 +35,9 @@ from src.models.xlsr import XLSRBinaryClassifier, load_xlsr_backbone
 
 CACHE_DIR = ROOT / ".cache/sc02"
 CACHE_SCALE2_DIR = ROOT / ".cache/sc02_scale2"
+CACHE_X1A_DIR = ROOT / ".cache/sc02_x1a"
 REGISTRY_V1_PATH = ROOT / "reports/model_registry_v1_draft.json"
+REGISTRY_V1_FROZEN_PATH = ROOT / "reports/model_registry_v1.json"
 REGISTRY_X1R_PATH = ROOT / "reports/model_registry_x1r_draft.json"
 REGISTRY_SCALE2_PATH = ROOT / "reports/model_registry_scale2.json"
 PRIOR_T22_PATH = ROOT / "reports/shortcut_probe_dev_x1_final.json"
@@ -44,10 +46,15 @@ DEV_ARTIFACT_DIR = ROOT / "data/processed/packed/closed_dev_full_v1"
 LFCC_CONFIG_PATH = ROOT / "configs/lfcc_lcnn.json"
 AUDIO_CONFIG_PATH = ROOT / "configs/audio.json"
 WEIGHTS_DIR = ROOT / "data/raw/xlsr/wav2vec2-xls-r-300m"
+X1A_RUN_ROOT = ROOT / "kaggle_outputs/x1a-d038-s1"
+X1A_LATEST_PATH = X1A_RUN_ROOT / "checkpoints/xlsr_X1-L8-lr3e-5-aug_seed2026/LATEST.json"
+X1A_REPORT_PATH = X1A_RUN_ROOT / "reports/xlsr_X1-L8-lr3e-5-aug_seed2026.json"
 REPORT_JSON = ROOT / "reports/shortcut_probe_sc02.json"
 REPORT_MD = ROOT / "reports/shortcut_probe_sc02.md"
 REPORT_SCALE2_JSON = ROOT / "reports/shortcut_probe_sc02_scale2.json"
 REPORT_SCALE2_MD = ROOT / "reports/shortcut_probe_sc02_scale2.md"
+REPORT_X1A_JSON = ROOT / "reports/shortcut_probe_sc02_x1a.json"
+REPORT_X1A_MD = ROOT / "reports/shortcut_probe_sc02_x1a.md"
 
 MANIFEST_SHA = shared.MANIFEST_SHA
 SUBSET_SHA = shared.SUBSET_SHA
@@ -63,9 +70,14 @@ FRAME_LEN = 400
 FRAME_HOP = 160
 SILENCE_OFFSET_DB = 40.0
 NOISE_OFFSET_DB = 45.0
+NOISE_OFFSETS_DB: dict[str, float] = {
+    "noise_floor": NOISE_OFFSET_DB,
+    "noise_floor_30": 30.0,
+}
 NOISE_SEED_BASE = 2026
 BLOCK_SIZE = 200
 B0_MAX_PROB_DIFF = 1e-4
+D038_EER_THRESHOLD = 0.01116211
 
 MODEL_SPECS = (
     {
@@ -99,8 +111,25 @@ SCALE2_MODEL_SPECS = (
         "batch_size": 2,
     },
 )
-VARIANTS = ("v1", "scale2")
-ALL_CONDITIONS = ("original", "trim_edges", "noise_floor", "dc_remove")
+X1A_MODEL_SPECS = (
+    {
+        "model_id": "X1-L8-lr3e-5-aug-seed2026",
+        "family": "X1A",
+        "registry": "x1a_output",
+        "conditions": ("trim_edges", "noise_floor", "noise_floor_30"),
+        "overall_conditions": ("trim_edges", "noise_floor"),
+        "batch_size": 2,
+    },
+    {
+        "model_id": "X1-L8-lr3e-5-seed2026",
+        "family": "X1",
+        "registry": "v1",
+        "conditions": ("noise_floor_30",),
+        "batch_size": 2,
+    },
+)
+VARIANTS = ("v1", "scale2", "x1a")
+ALL_CONDITIONS = ("original", "trim_edges", "noise_floor", "noise_floor_30", "dc_remove")
 LEVEL_ORDER = {"yếu": 0, "trung bình": 1, "mạnh": 2}
 require = shared.require
 
@@ -124,7 +153,11 @@ def ensure_utf8_stdio() -> None:
 
 def variant_specs(variant: str) -> tuple[dict[str, Any], ...]:
     require(variant in VARIANTS, "Biến thể SC-02 không hợp lệ: " + str(variant))
-    return SCALE2_MODEL_SPECS if variant == "scale2" else MODEL_SPECS
+    if variant == "scale2":
+        return SCALE2_MODEL_SPECS
+    if variant == "x1a":
+        return X1A_MODEL_SPECS
+    return MODEL_SPECS
 
 
 def resolve_variant_config(
@@ -133,17 +166,32 @@ def resolve_variant_config(
     cache_dir: Path | None = None,
     report_json: Path | None = None,
     report_md: Path | None = None,
+    x1a_latest_path: Path | None = None,
+    x1a_report_path: Path | None = None,
+    v1_frozen_registry_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Trả cấu hình mô hình, registry, cache và report theo biến thể v1/scale2."""
+    """Trả cấu hình mô hình, registry, cache và report theo biến thể v1/scale2/x1a."""
     specs = variant_specs(variant)
     if variant == "scale2":
-        resolved = {
+        resolved: dict[str, Any] = {
             "variant": "scale2",
             "specs": specs,
             "registry_paths": (REGISTRY_SCALE2_PATH,),
             "cache_dir": CACHE_SCALE2_DIR if cache_dir is None else cache_dir,
             "report_json": REPORT_SCALE2_JSON if report_json is None else report_json,
             "report_md": REPORT_SCALE2_MD if report_md is None else report_md,
+        }
+    elif variant == "x1a":
+        resolved = {
+            "variant": "x1a",
+            "specs": specs,
+            "registry_paths": (REGISTRY_V1_PATH,),
+            "v1_frozen_registry_path": REGISTRY_V1_FROZEN_PATH if v1_frozen_registry_path is None else v1_frozen_registry_path,
+            "x1a_latest_path": X1A_LATEST_PATH if x1a_latest_path is None else x1a_latest_path,
+            "x1a_report_path": X1A_REPORT_PATH if x1a_report_path is None else x1a_report_path,
+            "cache_dir": CACHE_X1A_DIR if cache_dir is None else cache_dir,
+            "report_json": REPORT_X1A_JSON if report_json is None else report_json,
+            "report_md": REPORT_X1A_MD if report_md is None else report_md,
         }
     else:
         resolved = {
@@ -154,7 +202,16 @@ def resolve_variant_config(
             "report_json": REPORT_JSON if report_json is None else report_json,
             "report_md": REPORT_MD if report_md is None else report_md,
         }
-    for path in (*resolved["registry_paths"], resolved["cache_dir"], resolved["report_json"], resolved["report_md"]):
+    paths_to_check: list[Path] = [
+        *resolved["registry_paths"],
+        resolved["cache_dir"],
+        resolved["report_json"],
+        resolved["report_md"],
+    ]
+    for extra_key in ("v1_frozen_registry_path", "x1a_latest_path", "x1a_report_path"):
+        if extra_key in resolved:
+            paths_to_check.append(resolved[extra_key])
+    for path in paths_to_check:
         reject_test_path(path)
     return resolved
 
@@ -203,15 +260,17 @@ def apply_full_transform(
         meta["trimmed_samples"] = original_len - int(trimmed.numel())
         return apply_amplitude_policy(trimmed, "peak").waveform, meta
 
-    if condition == "noise_floor":
+    if condition in NOISE_OFFSETS_DB:
+        offset_db = NOISE_OFFSETS_DB[condition]
         energies_db = sc01.compute_frame_energies_db(base_full.numpy())
         max_energy_db = float(np.max(energies_db))
-        noise_power = 10.0 ** ((max_energy_db - NOISE_OFFSET_DB) / 10.0)
+        noise_power = 10.0 ** ((max_energy_db - offset_db) / 10.0)
         noise_std = math.sqrt(noise_power)
         rng = np.random.default_rng(noise_seed_for_file(file_name))
         noise = rng.normal(loc=0.0, scale=noise_std, size=original_len)
         noisy = (base_full.numpy().astype(np.float64) + noise).astype(np.float32)
         meta["noise_std"] = float(noise_std)
+        meta["noise_offset_db"] = float(offset_db)
         return apply_amplitude_policy(torch.from_numpy(noisy), "peak").waveform, meta
 
     # dc_remove
@@ -505,12 +564,103 @@ def predict_batch_list(
     return records
 
 
+def _repo_rel_or_abs(path: Path) -> str:
+    try:
+        return path.resolve().relative_to(ROOT.resolve()).as_posix()
+    except ValueError:
+        return str(path.resolve())
+
+
+def build_x1a_entry(latest_path: Path, report_path: Path) -> dict[str, Any]:
+    """Dựng và kiểm toàn vẹn mục mô hình X1A trực tiếp từ output X1A-02 (không dùng registry)."""
+    reject_test_path(latest_path)
+    reject_test_path(report_path)
+    require(latest_path.is_file(), "Thiếu LATEST.json của X1A: " + str(latest_path))
+    require(report_path.is_file(), "Thiếu report nguồn của X1A: " + str(report_path))
+
+    latest_data = shared.read_json(latest_path)
+    report_data = shared.read_json(report_path)
+    require(report_data.get("status") == "early_stopped", "Report X1A chưa đạt trạng thái early_stopped.")
+    require(report_data.get("use_test") is False, "Report X1A có use_test khác False.")
+    require(report_data.get("development_samples") == 38777, "development_samples của X1A phải là 38777.")
+
+    identity = report_data.get("identity") or {}
+    require(identity.get("run_id") == "X1-L8-lr3e-5-aug", "identity.run_id của X1A không khớp X1-L8-lr3e-5-aug.")
+    aug_meta = identity.get("train_augmentation") or {}
+    require(aug_meta.get("decision") == "D038", "identity.train_augmentation.decision của X1A không khớp D038.")
+
+    best_latest = latest_data.get("best") or {}
+    ctrl_best = (report_data.get("controller") or {}).get("best") or {}
+    ckpt_best = (report_data.get("checkpoints") or {}).get("best") or {}
+    best_gen = str(best_latest.get("generation") or "")
+    require(bool(best_gen), "LATEST.json thiếu best.generation.")
+    require(best_gen == str(ctrl_best.get("generation") or ""), "Generation best trong LATEST.json lệch controller.best.generation.")
+    if "generation" in ckpt_best:
+        require(best_gen == str(ckpt_best["generation"]), "Generation best trong LATEST.json lệch checkpoints.best.generation.")
+
+    ckpt_path = latest_path.parent / best_gen / "checkpoint.pt"
+    reject_test_path(ckpt_path)
+    require(ckpt_path.is_file(), "Thiếu file checkpoint.pt best của X1A: " + str(ckpt_path))
+    expected_ckpt_sha = str(best_latest.get("checkpoint_sha256") or "")
+    require(bool(expected_ckpt_sha), "LATEST.json thiếu best.checkpoint_sha256.")
+    actual_ckpt_sha = shared.sha256_file(ckpt_path)
+    require(actual_ckpt_sha == expected_ckpt_sha, "SHA checkpoint.pt X1A lệch LATEST.json.")
+    if "checkpoint_sha256" in ckpt_best:
+        require(ckpt_best["checkpoint_sha256"] == expected_ckpt_sha, "SHA checkpoint.pt X1A lệch report.")
+
+    dev = ctrl_best.get("development") or {}
+    require(dev.get("threshold_source") == "development_eer", "threshold_source của X1A phải là development_eer.")
+    decision_threshold = float(dev["decision_threshold"])
+    dev_eer = float(dev["eer"])
+    best_epoch = int(ctrl_best["epoch"])
+    source_report_sha = shared.sha256_file(report_path)
+
+    return {
+        "model_id": "X1-L8-lr3e-5-aug-seed2026",
+        "family": "X1A",
+        "status": "present",
+        "generation": best_gen,
+        "best_epoch": best_epoch,
+        "decision_threshold": decision_threshold,
+        "dev_eer": dev_eer,
+        "development_samples": int(report_data["development_samples"]),
+        "checkpoint": _repo_rel_or_abs(ckpt_path),
+        "checkpoint_sha256": expected_ckpt_sha,
+        "source_report": _repo_rel_or_abs(report_path),
+        "source_report_sha256": source_report_sha,
+    }
+
+
+def _verify_v1_x1_frozen_match(draft_entry: dict[str, Any], frozen_registry_path: Path) -> None:
+    """Khẳng định decision_threshold và checkpoint_sha256 trong registry v1 draft khớp registry đóng băng."""
+    reject_test_path(frozen_registry_path)
+    require(frozen_registry_path.is_file(), "Thiếu registry v1 đóng băng: " + str(frozen_registry_path))
+    frozen_payload = shared.read_json(frozen_registry_path)
+    frozen_by_id = {e["model_id"]: e for e in frozen_payload.get("entries", [])}
+    mid = draft_entry["model_id"]
+    require(mid in frozen_by_id, "Thiếu mô hình trong registry v1 đóng băng: " + mid)
+    frozen_entry = frozen_by_id[mid]
+    require(
+        draft_entry["decision_threshold"] == frozen_entry["decision_threshold"]
+        and draft_entry["checkpoint_sha256"] == frozen_entry["checkpoint_sha256"],
+        "Registry v1 draft lệch registry v1 đóng băng cho " + mid,
+    )
+
+
 def verify_and_prepare(
     variant: str = "v1",
     *,
     registry_paths: Sequence[Path] | None = None,
+    x1a_latest_path: Path | None = None,
+    x1a_report_path: Path | None = None,
+    v1_frozen_registry_path: Path | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[int], list[int], PackedManifestDataset, dict[str, Any], dict[str, Any]]:
-    cfg = resolve_variant_config(variant)
+    cfg = resolve_variant_config(
+        variant,
+        x1a_latest_path=x1a_latest_path,
+        x1a_report_path=x1a_report_path,
+        v1_frozen_registry_path=v1_frozen_registry_path,
+    )
     specs = cfg["specs"]
     reg_paths = tuple(cfg["registry_paths"] if registry_paths is None else registry_paths)
     for p in (*reg_paths, PRIOR_T22_PATH, DEV_MANIFEST_PATH, DEV_ARTIFACT_DIR, LFCC_CONFIG_PATH, AUDIO_CONFIG_PATH, WEIGHTS_DIR):
@@ -520,6 +670,12 @@ def verify_and_prepare(
         reg_payload = shared.read_json(reg_path)
         for entry in reg_payload["entries"]:
             entries[entry["model_id"]] = entry
+    if variant == "x1a":
+        x1a_entry = build_x1a_entry(cfg["x1a_latest_path"], cfg["x1a_report_path"])
+        entries[x1a_entry["model_id"]] = x1a_entry
+        x1_id = "X1-L8-lr3e-5-seed2026"
+        require(x1_id in entries, "Thiếu mô hình trong registry: " + x1_id)
+        _verify_v1_x1_frozen_match(entries[x1_id], cfg["v1_frozen_registry_path"])
 
     prior = shared.read_json(PRIOR_T22_PATH)
     require(prior.get("subset_files_sha256") == SUBSET_SHA and shared.file_list_sha(prior["subset_files"]) == SUBSET_SHA, "SHA tập con T19b lệch.")
@@ -617,7 +773,62 @@ def verify_and_prepare(
     if variant == "scale2":
         identity["variant"] = "scale2"
         identity["registry_scale2_sha256"] = shared.sha256_file(reg_paths[0])
+    elif variant == "x1a":
+        identity["variant"] = "x1a"
+        identity["registry_v1_sha256"] = shared.sha256_file(reg_paths[0])
+        identity["registry_v1_frozen_sha256"] = shared.sha256_file(cfg["v1_frozen_registry_path"])
     return identity, rows, sample_indices, repro_indices, dataset, entries, saved_scores
+
+
+def compute_overall_indicator_level(spec: dict[str, Any], conditions_out: dict[str, Any]) -> str:
+    """Tính mức chỉ báo tổng của mô hình theo danh sách điều kiện gộp (X1A bỏ qua noise_floor_30)."""
+    overall_conditions = spec.get("overall_conditions", spec["conditions"])
+    return max(
+        (conditions_out[c]["indicator"]["level"] for c in overall_conditions),
+        key=lambda lvl: LEVEL_ORDER[lvl],
+    )
+
+
+def compute_d038_criteria(
+    *,
+    x1a_dev_eer: float,
+    x1a_overall_level: str,
+    x1_v1_overall_level: str,
+    x1a_nf30_level: str,
+    x1_nf30_level: str,
+    eer_threshold: float = D038_EER_THRESHOLD,
+) -> dict[str, Any]:
+    """Đánh giá 3 tiêu chí đăng ký trước của D038 mục 4."""
+    for lvl in (x1a_overall_level, x1_v1_overall_level, x1a_nf30_level, x1_nf30_level):
+        require(lvl in LEVEL_ORDER, "Mức chỉ báo không hợp lệ trong D038: " + str(lvl))
+    require(math.isfinite(x1a_dev_eer) and 0.0 <= x1a_dev_eer <= 1.0, "EER dev của X1A không hợp lệ.")
+
+    c1_passed = bool(x1a_dev_eer <= eer_threshold)
+    c2_passed = bool(LEVEL_ORDER[x1a_overall_level] < LEVEL_ORDER[x1_v1_overall_level])
+    c3_passed = bool(LEVEL_ORDER[x1a_nf30_level] <= LEVEL_ORDER[x1_nf30_level])
+    return {
+        "decision": "D038",
+        "eer_dev_full": {
+            "criterion": "EER dev-full <= 1,116211% (X1 ×1 seed 2026 + 0,30 điểm %)",
+            "x1a_eer": float(x1a_dev_eer),
+            "threshold_eer": float(eer_threshold),
+            "passed": c1_passed,
+        },
+        "sc02_overall": {
+            "criterion": "overall(X1A, trim_edges/noise_floor) < overall(X1 ×1 seed 2026)",
+            "x1a_level": x1a_overall_level,
+            "x1_v1_level": x1_v1_overall_level,
+            "included_conditions": ["trim_edges", "noise_floor"],
+            "passed": c2_passed,
+        },
+        "noise_floor_30": {
+            "criterion": "level(X1A, noise_floor_30) <= level(X1 ×1 seed 2026, noise_floor_30)",
+            "x1a_level": x1a_nf30_level,
+            "x1_level": x1_nf30_level,
+            "passed": c3_passed,
+        },
+        "all_passed": bool(c1_passed and c2_passed and c3_passed),
+    }
 
 
 def load_v1_x1_reference(path: Path = REPORT_JSON) -> dict[str, Any]:
@@ -640,11 +851,12 @@ def load_v1_x1_reference(path: Path = REPORT_JSON) -> dict[str, Any]:
 def render_markdown(report: dict[str, Any], *, specs: Sequence[dict[str, Any]] | None = None) -> str:
     variant = report.get("variant", "v1")
     active_specs = variant_specs(variant) if specs is None else specs
-    title = (
-        "# SC-02 (scale2) — Kiểm X1 ×2 dựa vào khoảng lặng và nền nhiễu trên dev"
-        if variant == "scale2"
-        else "# SC-02 — Kiểm mô hình dựa vào khoảng lặng, nền nhiễu (và DC với B0) trên dev"
-    )
+    if variant == "scale2":
+        title = "# SC-02 (scale2) — Kiểm X1 ×2 dựa vào khoảng lặng và nền nhiễu trên dev"
+    elif variant == "x1a":
+        title = "# SC-02 (X1A / D038) — Kiểm X1A và điều kiện giữ riêng noise_floor_30 trên dev"
+    else:
+        title = "# SC-02 — Kiểm mô hình dựa vào khoảng lặng, nền nhiễu (và DC với B0) trên dev"
     lines = [
         title,
         "",
@@ -720,12 +932,32 @@ def render_markdown(report: dict[str, Any], *, specs: Sequence[dict[str, Any]] |
         if mid not in report["results"]:
             continue
         mres = report["results"][mid]
+        if "trim_edges" not in mres["conditions"]:
+            continue
         td = mres["conditions"]["trim_edges"]["trim_details"]
         lines.append(
             f"| {mid} | **{mres['overall_indicator_level']}** | "
             f"{td['bonafide_trimmed_count']} / {td['vc_trimmed_count']} | {td['fallback_kept_count']} | "
             f"{td['bonafide_trimmed_duration_s_median_all']:.3f} / {td['vc_trimmed_duration_s_median_all']:.3f} |"
         )
+
+    d038 = report.get("d038_criteria")
+    if variant == "x1a" and isinstance(d038, dict):
+        c1 = d038["eer_dev_full"]
+        c2 = d038["sc02_overall"]
+        c3 = d038["noise_floor_30"]
+        lines.extend([
+            "",
+            "## Tiêu chí đăng ký trước D038 (mục 4)",
+            "",
+            "| Tiêu chí | Giá trị X1A | Mốc đối chiếu | Kết quả |",
+            "|---|---|---|---|",
+            f"| (i) EER dev-full (38.777 mẫu) | {100.0 * c1['x1a_eer']:.6f}% | ≤ {100.0 * c1['threshold_eer']:.6f}% | {'đạt' if c1['passed'] else 'không đạt'} |",
+            f"| (ii) Mức tổng SC-02 (`trim_edges`, `noise_floor`) | **{c2['x1a_level']}** | < **{c2['x1_v1_level']}** (X1 ×1, `shortcut_probe_sc02.json`) | {'đạt' if c2['passed'] else 'không đạt'} |",
+            f"| (iii) Điều kiện giữ riêng `noise_floor_30` (−30 dB) | **{c3['x1a_level']}** | ≤ **{c3['x1_level']}** (X1 ×1 seed 2026) | {'đạt' if c3['passed'] else 'không đạt'} |",
+            "",
+            f"- **Tổng hợp cả ba tiêu chí (`all_passed`):** **{'đạt' if d038['all_passed'] else 'không đạt'}**.",
+        ])
 
     v1_ref = report.get("v1_reference")
     if variant == "scale2" and isinstance(v1_ref, dict):
@@ -771,17 +1003,33 @@ def run_probe(
     report_json: Path | None = None,
     report_md: Path | None = None,
     v1_reference_path: Path = REPORT_JSON,
+    x1a_latest_path: Path | None = None,
+    x1a_report_path: Path | None = None,
+    v1_frozen_registry_path: Path | None = None,
 ) -> tuple[int, dict[str, Any]]:
     started = time.perf_counter()
-    cfg = resolve_variant_config(variant, cache_dir=cache_dir, report_json=report_json, report_md=report_md)
+    cfg = resolve_variant_config(
+        variant,
+        cache_dir=cache_dir,
+        report_json=report_json,
+        report_md=report_md,
+        x1a_latest_path=x1a_latest_path,
+        x1a_report_path=x1a_report_path,
+        v1_frozen_registry_path=v1_frozen_registry_path,
+    )
     specs = cfg["specs"]
     cache_dir = cfg["cache_dir"]
     report_json = cfg["report_json"]
     report_md = cfg["report_md"]
-    v1_reference = load_v1_x1_reference(v1_reference_path) if variant == "scale2" else None
+    v1_reference = load_v1_x1_reference(v1_reference_path) if variant in ("scale2", "x1a") else None
 
     cache_dir.mkdir(parents=True, exist_ok=True)
-    identity, rows, sample_indices, repro_indices, dataset, entries, saved_scores = verify_and_prepare(variant=variant)
+    identity, rows, sample_indices, repro_indices, dataset, entries, saved_scores = verify_and_prepare(
+        variant=variant,
+        x1a_latest_path=x1a_latest_path,
+        x1a_report_path=x1a_report_path,
+        v1_frozen_registry_path=v1_frozen_registry_path,
+    )
     try:
         shared.atomic_json(
             cache_dir / "sample_list.json",
@@ -911,10 +1159,7 @@ def run_probe(
                 del loaded_model, loaded_lfcc
                 gc.collect()
 
-            overall_level = max(
-                (conditions_out[c]["indicator"]["level"] for c in spec["conditions"]),
-                key=lambda lvl: LEVEL_ORDER[lvl],
-            )
+            overall_level = compute_overall_indicator_level(spec, conditions_out)
             model_results[mid] = {
                 "overall_indicator_level": overall_level,
                 "conditions": conditions_out,
@@ -926,23 +1171,46 @@ def run_probe(
 
     total_wall = time.perf_counter() - started
     status = "blocked_reproduction" if repro_failed else "complete"
-    limitations = (
-        [
+    if variant == "scale2":
+        limitations = [
             "Chỉ kiểm tra seed huấn luyện 2026 của mô hình X1 ×2 (scale2-X1-L8-lr3e-5-seed2026).",
             "Phép kiểm bổ sung thực hiện sau khi đã mở cổng test (01/12/2026), chỉ đánh giá 2.000 mẫu (1.000 bonafide + 1.000 VC) thuộc tập con T19b trên closed_dev; không đọc test.",
             "Cắt khoảng lặng (trim_edges) và cộng nhiễu (noise_floor) cũng làm thay đổi nội dung hợp lệ hoặc biên phân đoạn 4 giây, nên EER tăng không thuần túy do lối tắt.",
             "noise_floor đồng thời là phép thử độ bền trước nhiễu cộng.",
             "Kết quả chỉ áp dụng cho VSASV-HF-public-snapshot-v1 và tập huấn luyện ×2 gồm 31.770 mẫu closed_train.",
         ]
-        if variant == "scale2"
-        else [
+    elif variant == "x1a":
+        limitations = [
+            "Chỉ kiểm tra 1 seed huấn luyện (2026) của X1A (X1-L8-lr3e-5-aug), nên không ước lượng được dao động giữa các seed.",
+            "Tăng cường khi train của X1A dùng cùng họ biến đổi với SC-02 (trim_edges và nhiễu trắng Gauss), nên trim_edges và noise_floor chủ yếu đo độ bất biến với chính các biến đổi đó, không phải phép thử độc lập.",
+            "Điều kiện noise_floor_30 (−30 dB, mạnh hơn vùng train [40, 60] dB) chỉ giữ riêng một phần vì vẫn là nhiễu trắng.",
+            "D038 là thí nghiệm khám phá hậu nghiệm sau khi đã mở cổng và xem kết quả test-full (01/12/2026); X1A không đăng ký registry và không chấm test.",
+            "Chỉ đánh giá 2.000 mẫu (1.000 bonafide + 1.000 VC) thuộc tập con T19b trên closed_dev (riêng EER tiêu chí (i) lấy trên đủ 38.777 mẫu closed_dev_full_v1); kết quả chỉ áp dụng cho VSASV-HF-public-snapshot-v1.",
+        ]
+    else:
+        limitations = [
             "Chỉ kiểm tra seed huấn luyện 2026 cho mỗi họ mô hình.",
             "Chỉ đánh giá 2.000 mẫu (1.000 bonafide + 1.000 VC) thuộc tập con T19b trên closed_dev; không đọc test.",
             "Cắt khoảng lặng (trim_edges) và cộng nhiễu (noise_floor) cũng làm thay đổi nội dung hợp lệ hoặc biên phân đoạn 4 giây, nên EER tăng không thuần túy do lối tắt.",
             "noise_floor đồng thời là phép thử độ bền trước nhiễu cộng.",
             "Kết quả chỉ áp dụng cho VSASV-HF-public-snapshot-v1 và tập 15.885 mẫu closed_train.",
         ]
-    )
+
+    definitions: dict[str, Any] = {
+        "transform_stage": "waveform gốc dài đầy đủ sau peak, trước fixed_length_segment(64000, training=False), rồi re-peak",
+        "trim_edges": "khung 400 mẫu bước 160, dB=10*log10(mean(x^2)+1e-12), lặng < max-40 dB; cắt chuỗi lặng đầu/cuối; giữ nguyên nếu toàn lặng hoặc còn < 400 mẫu",
+        "noise_floor": "cộng nhiễu trắng Gauss công suất = (max_frame_energy_db - 45 dB), default_rng(2026 + uint32_be(SHA256(file)[:4]))",
+        "dc_remove": "trừ trung bình toàn waveform gốc rồi peak lại (chỉ cho B0 v2)",
+        "indicator_rules": {
+            "strong": "miss_vc_diff_pp >= 10 hoặc (eer_ratio >= 3 và eer_diff_pp >= 1)",
+            "medium": "không mạnh và (miss_vc_diff_pp >= 3 hoặc (eer_ratio >= 1.5 và eer_diff_pp >= 0.5))",
+            "weak": "còn lại",
+            "poor_robustness": "fpr_bonafide_diff_pp >= 3 và miss_vc_diff_pp < 3",
+        },
+    }
+    if variant == "x1a":
+        definitions["noise_floor_30"] = "cộng nhiễu trắng Gauss công suất = (max_frame_energy_db - 30 dB), default_rng(2026 + uint32_be(SHA256(file)[:4]))"
+
     report: dict[str, Any] = {
         "task": "SC-02",
         "status": status,
@@ -961,18 +1229,7 @@ def run_probe(
             "shards": identity["sample_shards"],
             "repro_samples": len(repro_indices),
         },
-        "definitions": {
-            "transform_stage": "waveform gốc dài đầy đủ sau peak, trước fixed_length_segment(64000, training=False), rồi re-peak",
-            "trim_edges": "khung 400 mẫu bước 160, dB=10*log10(mean(x^2)+1e-12), lặng < max-40 dB; cắt chuỗi lặng đầu/cuối; giữ nguyên nếu toàn lặng hoặc còn < 400 mẫu",
-            "noise_floor": "cộng nhiễu trắng Gauss công suất = (max_frame_energy_db - 45 dB), default_rng(2026 + uint32_be(SHA256(file)[:4]))",
-            "dc_remove": "trừ trung bình toàn waveform gốc rồi peak lại (chỉ cho B0 v2)",
-            "indicator_rules": {
-                "strong": "miss_vc_diff_pp >= 10 hoặc (eer_ratio >= 3 và eer_diff_pp >= 1)",
-                "medium": "không mạnh và (miss_vc_diff_pp >= 3 hoặc (eer_ratio >= 1.5 và eer_diff_pp >= 0.5))",
-                "weak": "còn lại",
-                "poor_robustness": "fpr_bonafide_diff_pp >= 3 và miss_vc_diff_pp < 3",
-            },
-        },
+        "definitions": definitions,
         "reproduction": reproduction_results,
         "results": model_results,
         "limitations": limitations,
@@ -982,9 +1239,74 @@ def run_probe(
         report["variant"] = "scale2"
         report["registry_scale2_sha256"] = identity["registry_scale2_sha256"]
         report["v1_reference"] = v1_reference
+    elif variant == "x1a":
+        report["variant"] = "x1a"
+        report["registry_v1_sha256"] = identity["registry_v1_sha256"]
+        report["registry_v1_frozen_sha256"] = identity["registry_v1_frozen_sha256"]
+        report["v1_reference"] = v1_reference
+        x1a_id = "X1-L8-lr3e-5-aug-seed2026"
+        x1_id = "X1-L8-lr3e-5-seed2026"
+        if not repro_failed and x1a_id in model_results and x1_id in model_results:
+            assert v1_reference is not None
+            report["d038_criteria"] = compute_d038_criteria(
+                x1a_dev_eer=float(entries[x1a_id]["dev_eer"]),
+                x1a_overall_level=model_results[x1a_id]["overall_indicator_level"],
+                x1_v1_overall_level=v1_reference["overall_indicator_level"],
+                x1a_nf30_level=model_results[x1a_id]["conditions"]["noise_floor_30"]["indicator"]["level"],
+                x1_nf30_level=model_results[x1_id]["conditions"]["noise_floor_30"]["indicator"]["level"],
+            )
     shared.atomic_json(report_json, report)
     report_md.write_text(render_markdown(report, specs=specs), encoding="utf-8", newline="\n")
     return (3 if repro_failed else 0), report
+
+
+def verify_only_summary(
+    *,
+    variant: str = "v1",
+    x1a_latest_path: Path | None = None,
+    x1a_report_path: Path | None = None,
+    v1_frozen_registry_path: Path | None = None,
+    v1_reference_path: Path = REPORT_JSON,
+) -> dict[str, Any]:
+    """Chạy toàn bộ kiểm đầu vào của verify_and_prepare mà không nạp model hay ghi report."""
+    cfg = resolve_variant_config(
+        variant,
+        x1a_latest_path=x1a_latest_path,
+        x1a_report_path=x1a_report_path,
+        v1_frozen_registry_path=v1_frozen_registry_path,
+    )
+    if variant in ("scale2", "x1a"):
+        load_v1_x1_reference(v1_reference_path)
+    identity, _, sample_indices, _, dataset, entries, _ = verify_and_prepare(
+        variant=variant,
+        x1a_latest_path=x1a_latest_path,
+        x1a_report_path=x1a_report_path,
+        v1_frozen_registry_path=v1_frozen_registry_path,
+    )
+    try:
+        models_out: list[dict[str, Any]] = []
+        for spec in cfg["specs"]:
+            mid = spec["model_id"]
+            entry = entries[mid]
+            models_out.append(
+                {
+                    "model_id": mid,
+                    "family": spec["family"],
+                    "checkpoint_sha256": entry["checkpoint_sha256"],
+                    "decision_threshold": float(entry["decision_threshold"]),
+                    "conditions": list(spec["conditions"]),
+                }
+            )
+        return {
+            "status": "verify_only_ok",
+            "variant": variant,
+            "samples": len(sample_indices),
+            "subset_files_sha256": identity["inputs"]["subset_files_sha256"],
+            "sc02_2000_files_sha256": identity["inputs"]["sc02_2000_files_sha256"],
+            "models": models_out,
+        }
+    finally:
+        dataset.close()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -993,6 +1315,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--cache-dir", type=Path, default=None)
     parser.add_argument("--report-json", type=Path, default=None)
     parser.add_argument("--report-md", type=Path, default=None)
+    parser.add_argument("--verify-only", action="store_true")
     return parser
 
 
@@ -1007,6 +1330,10 @@ def main() -> int:
             report_json=args.report_json,
             report_md=args.report_md,
         )
+        if args.verify_only:
+            summary = verify_only_summary(variant=cfg["variant"])
+            print(json.dumps(summary, ensure_ascii=False, indent=2), flush=True)
+            return 0
         torch.set_num_threads(8)
         torch.set_num_interop_threads(1)
         code, report = run_probe(
