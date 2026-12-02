@@ -125,11 +125,15 @@ class FreezeTests(unittest.TestCase):
             config = registry.load_json(registry.ROOT / "configs" / config_name)
             path = registry.ROOT / config["registry_path"]
             self.assertTrue(path.is_file())
-            self.assertFalse(config["test_gate_open"])
+            self.assertTrue(config["test_gate_open"])
             self.assertEqual(config["registry_sha256"], registry.sha256_file(path))
             official = registry.load_json(path)
             self.assertEqual(official["role"], "official")
             registry.validate_registry(official, config, complete=True)
+            closed = deepcopy(config)
+            closed["test_gate_open"] = False
+            registry.validate_registry(official, closed, complete=True)
+            self.assertEqual(registry.protocol_sha256(closed), registry.protocol_sha256(config))
             draft_path = registry.ROOT / official["draft_path"]
             self.assertEqual(official["draft_sha256"], registry.sha256_file(draft_path))
             self.assertEqual(registry.load_json(draft_path)["entries"], official["entries"])

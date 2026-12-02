@@ -111,8 +111,10 @@ class PermitBase(unittest.TestCase):
 
 class WritePermitTests(PermitBase):
     def test_dev_permit_written_without_gate_or_locks(self) -> None:
-        self.assertFalse(self.config["test_gate_open"])
-        permit = self.make_permit()
+        self.assertTrue(self.config["test_gate_open"])
+        closed = deepcopy(self.config)
+        closed["test_gate_open"] = False
+        permit = evaluate.write_permit(closed, "dev", [MODEL], None, self.permit_path, self.root)
         self.assertEqual(permit["split"], "dev")
         self.assertEqual(permit["permit_sha256"], evaluate.permit_digest(permit))
         self.assertEqual(permit["models"][0]["checkpoint_sha256"], self.entries[6]["checkpoint_sha256"])
@@ -134,11 +136,13 @@ class WritePermitTests(PermitBase):
             self.make_permit()
 
     def test_test_permit_refused_when_gate_closed_and_no_lock(self) -> None:
-        self.assertFalse(self.config["test_gate_open"])
+        self.assertTrue(self.config["test_gate_open"])
+        closed = deepcopy(self.config)
+        closed["test_gate_open"] = False
         for selected in (None, [MODEL]):
             with self.subTest(selected=selected), patch.object(Path, "open", side_effect=AssertionError("Không mở file")):
                 with self.assertRaisesRegex(ValueError, "đóng"):
-                    evaluate.write_permit(self.config, "test", selected, None, self.permit_path, self.root)
+                    evaluate.write_permit(closed, "test", selected, None, self.permit_path, self.root)
         self.assertFalse(self.permit_path.exists())
         self.assertFalse((self.root / "locks").exists())
 
@@ -317,15 +321,23 @@ class LegacyAndRealConfigTests(unittest.TestCase):
         self.assertEqual(before, after)
         self.assertFalse((evaluate.ROOT / ".cache/pregate01/should_not_exist.json").exists())
 
-    def test_real_write_permit_test_refused_with_closed_gate(self) -> None:
+    def test_real_configs_gate_open_and_closed_copy_refused(self) -> None:
+        temp = evaluate.ROOT / ".cache/pregate01/temp_tests"
+        temp.mkdir(parents=True, exist_ok=True)
         for name in ("test_evaluation.json", "test_evaluation_x1r.json"):
             config = registry.load_json(evaluate.ROOT / "configs" / name)
             registry.validate_config(config)
-            self.assertFalse(config["test_gate_open"])
-            target = evaluate.ROOT / ".cache/pregate01/should_not_exist_permit.json"
-            with self.assertRaisesRegex(ValueError, "đóng"):
-                evaluate.write_permit(config, "test", None, None, target)
-            self.assertFalse(target.exists())
+            self.assertTrue(config["test_gate_open"])
+            closed = deepcopy(config)
+            closed["test_gate_open"] = False
+            with tempfile.TemporaryDirectory(dir=temp) as directory:
+                root = Path(directory)
+                target = root / "should_not_exist_permit.json"
+                with patch.object(Path, "open", side_effect=AssertionError("Không mở file")):
+                    with self.assertRaisesRegex(ValueError, "đóng"):
+                        evaluate.write_permit(closed, "test", None, None, target, root)
+                self.assertFalse(target.exists())
+                self.assertFalse((root / closed["locks_dir"]).exists())
 
 
 if __name__ == "__main__":

@@ -75,10 +75,10 @@ class Scale2RegistryTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.directory.cleanup()
 
-    def test_real_scale2_config_valid_and_gate_closed(self) -> None:
+    def test_real_scale2_config_valid_and_gate_open(self) -> None:
         registry.validate_config(self.config)
         self.assertEqual(self.config["decision"], "D036")
-        self.assertFalse(self.config["test_gate_open"])
+        self.assertTrue(self.config["test_gate_open"])
         self.assertIsInstance(self.config["registry_sha256"], str)
         self.assertRegex(self.config["registry_sha256"], r"^[0-9a-f]{64}$")
         self.assertEqual(
@@ -99,6 +99,12 @@ class Scale2RegistryTests(unittest.TestCase):
                 "scale2-X1-L8-lr3e-5-seed2028",
             },
         )
+
+    def test_scale2_closed_gate_config_valid(self) -> None:
+        closed = deepcopy(self.config)
+        closed["test_gate_open"] = False
+        registry.validate_config(closed)
+        self.assertEqual(registry.protocol_sha256(closed), registry.protocol_sha256(self.config))
 
     def test_model_id_prefix_only_for_scale2_families(self) -> None:
         for spec in self.config["required_models"]:
@@ -150,8 +156,17 @@ class Scale2RegistryTests(unittest.TestCase):
         draft = registry.build_registry(self.config, self.root)
         self.assertTrue(draft["complete"])
         self.assertFalse(draft["use_test"])
-        self.assertFalse(draft["test_gate_open"])
+        self.assertEqual(draft["test_gate_open"], self.config["test_gate_open"])
+        self.assertTrue(draft["test_gate_open"])
         registry.validate_registry(draft, self.config, complete=True)
+        for gate_open in (False, True):
+            with self.subTest(test_gate_open=gate_open):
+                cfg_gate = deepcopy(self.config)
+                cfg_gate["test_gate_open"] = gate_open
+                draft_gate = registry.build_registry(cfg_gate, self.root)
+                self.assertEqual(draft_gate["test_gate_open"], gate_open)
+                self.assertFalse(draft_gate["use_test"])
+                registry.validate_registry(draft_gate, cfg_gate, complete=True)
         for entry in draft["entries"]:
             self.assertEqual(entry["status"], "present")
             self.assertEqual(entry["train_samples"], 31770)

@@ -197,52 +197,65 @@ class Scale2EvaluatorTests(unittest.TestCase):
         self.assertFalse(res_x1_fail["passed"])
 
     def test_authorize_test_d036_gates_and_no_spurious_locks(self) -> None:
-        locks_dir = self.root / self.config["locks_dir"]
         with self.subTest("scale2_gate_closed"):
+            cfg_closed = deepcopy(self.config)
+            cfg_closed["test_gate_open"] = False
+            cfg_closed["locks_dir"] = "locks_s2_closed"
             with self.assertRaisesRegex(ValueError, "đóng"):
-                evaluate.authorize_test(self.config, [X1_S2], self.root)
-            self.assertFalse(locks_dir.exists())
+                evaluate.authorize_test(cfg_closed, [X1_S2], self.root)
+            self.assertFalse((self.root / cfg_closed["locks_dir"]).exists())
 
         cfg_open = deepcopy(self.config)
         cfg_open["test_gate_open"] = True
 
         with self.subTest("d032_gate_closed"):
+            cfg = deepcopy(cfg_open)
+            cfg["locks_dir"] = "locks_d032_closed"
             d032_closed = deepcopy(self.d032_config)
             d032_closed["test_gate_open"] = False
             (self.root / "configs/test_evaluation.json").write_text(json.dumps(d032_closed), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "D032 đang đóng"):
-                evaluate.authorize_test(cfg_open, [X1_S2], self.root)
-            self.assertFalse(locks_dir.exists())
+                evaluate.authorize_test(cfg, [X1_S2], self.root)
+            self.assertFalse((self.root / cfg["locks_dir"]).exists())
 
         with self.subTest("d032_missing_pre_test_check"):
+            cfg = deepcopy(cfg_open)
+            cfg["locks_dir"] = "locks_d032_check"
             d032_bad_check = deepcopy(self.d032_config)
             d032_bad_check["pre_test_checks"]["t22_claude_verified"] = False
             (self.root / "configs/test_evaluation.json").write_text(json.dumps(d032_bad_check), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "D032 mục8"):
-                evaluate.authorize_test(cfg_open, [X1_S2], self.root)
-            self.assertFalse(locks_dir.exists())
+                evaluate.authorize_test(cfg, [X1_S2], self.root)
+            self.assertFalse((self.root / cfg["locks_dir"]).exists())
 
         with self.subTest("both_gates_open_creates_scale2_lock"):
+            cfg = deepcopy(cfg_open)
+            cfg["locks_dir"] = "locks_both_open"
+            locks_dir = self.root / cfg["locks_dir"]
             (self.root / "configs/test_evaluation.json").write_text(json.dumps(self.d032_config), encoding="utf-8")
-            reg = evaluate.authorize_test(cfg_open, [X1_S2], self.root)
+            reg = evaluate.authorize_test(cfg, [X1_S2], self.root)
             self.assertEqual(reg["decision"], "D036")
             self.assertTrue((locks_dir / f"{X1_S2}.lock").is_file())
             with self.assertRaisesRegex(ValueError, "Đã có khóa"):
-                evaluate.authorize_test(cfg_open, [X1_S2], self.root)
+                evaluate.authorize_test(cfg, [X1_S2], self.root)
 
     def test_write_permit_d036_dev_defaults_and_closed_test_refused(self) -> None:
+        cfg_closed = deepcopy(self.config)
+        cfg_closed["test_gate_open"] = False
+
         permit_path = self.root / "permit_dev.json"
-        permit = evaluate.write_permit(self.config, "dev", [B0_S2, X1_S2], None, permit_path, self.root)
+        permit = evaluate.write_permit(cfg_closed, "dev", [B0_S2, X1_S2], None, permit_path, self.root)
         self.assertEqual(permit["decision"], "D036")
         self.assertEqual(permit["split"], "dev")
         self.assertEqual([m["conditions"] for m in permit["models"]], [["original"], ["original"]])
-        self.assertFalse((self.root / self.config["locks_dir"]).exists())
+        self.assertFalse((self.root / cfg_closed["locks_dir"]).exists())
 
         test_permit = self.root / "permit_test.json"
-        with self.assertRaisesRegex(ValueError, "đóng"):
-            evaluate.write_permit(self.config, "test", None, None, test_permit, self.root)
+        with patch.object(Path, "open", side_effect=AssertionError("Không mở file")):
+            with self.assertRaisesRegex(ValueError, "đóng"):
+                evaluate.write_permit(cfg_closed, "test", None, None, test_permit, self.root)
         self.assertFalse(test_permit.exists())
-        self.assertFalse((self.root / self.config["locks_dir"]).exists())
+        self.assertFalse((self.root / cfg_closed["locks_dir"]).exists())
 
     def test_choose_indices_b0_vs_x1_scale2(self) -> None:
         rows = [{"file": f"f{i}.wav"} for i in range(6)]
@@ -263,6 +276,8 @@ class Scale2EvaluatorTests(unittest.TestCase):
         draft_file.write_text(json.dumps(self.registry), encoding="utf-8")
         argv = ["evaluate_full_split.py", "--config", str(cfg_file), "--split", "dev", "--output", str(out_path)]
         with patch.object(sys, "argv", argv), patch.object(evaluate, "SCALE2_DRAFT", draft_file), patch.object(
+            evaluate.torch, "set_num_interop_threads"
+        ), patch.object(
             evaluate, "run", return_value={"status": "complete", "models": {}, "wall_seconds": 0.1}
         ) as run_mock:
             self.assertEqual(evaluate.main(), 0)

@@ -41,12 +41,20 @@ class RegistryTests(unittest.TestCase):
         report_path.write_text(json.dumps(report), encoding="utf-8")
         return report_path, path
 
-    def test_real_config_gate_closed_and_exact_verified_set(self) -> None:
+    def test_real_config_gate_open_and_exact_verified_set(self) -> None:
         registry.validate_config(self.config)
-        self.assertFalse(self.config["test_gate_open"])
+        self.assertTrue(self.config["test_gate_open"])
         self.assertEqual(self.config["decision"], "D032")
         self.assertEqual(set(self.config["claude_verified"]), {
             "B0-v2-seed2026", "B0-v2-seed2027", "B0-v2-seed2028", "X0-seed2026", "X1-L8-lr3e-5-seed2026", "X1-L8-lr3e-5-seed2027", "X1-L8-lr3e-5-seed2028", "X0-seed2027", "X0-seed2028"})
+
+    def test_closed_gate_config_valid_and_propagated_to_draft(self) -> None:
+        closed = deepcopy(self.config)
+        closed["test_gate_open"] = False
+        registry.validate_config(closed)
+        self.assertEqual(registry.protocol_sha256(closed), registry.protocol_sha256(self.config))
+        draft = registry.build_registry(closed, self.root)
+        self.assertFalse(draft["test_gate_open"])
 
     def test_hash_recomputed_and_best_threshold_retained(self) -> None:
         report, checkpoint = self.create(self.config["required_models"][0])
@@ -236,10 +244,10 @@ class X1RRegistryTests(unittest.TestCase):
         report_path.write_text(json.dumps(report), encoding="utf-8")
         return report_path, ckpt_path
 
-    def test_real_x1r_config_valid_three_seeds_and_gate_closed(self) -> None:
+    def test_real_x1r_config_valid_three_seeds_and_gate_open(self) -> None:
         registry.validate_config(self.config)
         self.assertEqual(self.config["decision"], "D035")
-        self.assertFalse(self.config["test_gate_open"])
+        self.assertTrue(self.config["test_gate_open"])
         self.assertEqual(
             set(self.config["claude_verified"]),
             {
@@ -254,6 +262,14 @@ class X1RRegistryTests(unittest.TestCase):
             self.config["input_condition"]["filter"]["coefficient_float32_sha256"],
             registry.LOWPASS_7K_COEFFICIENT_SHA256,
         )
+
+    def test_x1r_closed_gate_config_valid_and_propagated_to_draft(self) -> None:
+        closed = deepcopy(self.config)
+        closed["test_gate_open"] = False
+        registry.validate_config(closed)
+        self.assertEqual(registry.protocol_sha256(closed), registry.protocol_sha256(self.config))
+        draft = registry.build_registry(closed, self.root)
+        self.assertFalse(draft["test_gate_open"])
 
     def test_x1r_build_three_entries_incomplete_when_claude_verified_empty(self) -> None:
         cfg = deepcopy(self.config)
