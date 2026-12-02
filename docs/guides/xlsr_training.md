@@ -312,3 +312,36 @@ $python = "$main/.venv/Scripts/python.exe"
 
 T29 chỉ chạy preflight trên `.cache/t29/preflight_copy/{base,new}/`, không ghi đè prepared thật.
 Bundle mới cần Claude kiểm và xác nhận riêng trước khi publish/push.
+
+## X1A: tăng cường khoảng lặng và nền nhiễu theo D038 (X1A-01)
+
+Run `X1-L8-lr3e-5-aug` (X1A) lấy nguyên cấu hình của `X1-L8-lr3e-5` từ GRID (mở 8 tầng,
+encoder lr 3e-5, classifier lr 1e-3, batch 16, float32, trần 10 epoch, patience 2, train ×1 gồm 15.885 mẫu).
+Khác biệt so với X1R (`X1-L8-lr3e-5-lp7k`):
+
+- **Chỉ áp khi train:** X1R bọc cả train và dev qua `InputConditionDataset` sau khi crop 4 giây;
+  X1A giữ nguyên dev (và không chấm test), chỉ móc `pre_crop_transform` vào `PackedManifestDataset.__getitem__` khi `training=True`.
+- **Áp trên waveform gốc trước random crop:** `src/data/augment_x1a.py` biến đổi waveform gốc
+  sau peak và trước `fixed_length_segment`, sau đó `PackedManifestDataset` peak lại rồi mới random crop 4 giây.
+- **Tham số D038:** xác suất `p_trim=0.5` cắt khoảng lặng đầu/cuối (khung 400, bước 160, ngưỡng ngẫu nhiên
+  đều trong `[max − 50 dB, max − 30 dB]`, giữ nguyên nếu toàn lặng hoặc còn `< 400` mẫu); độc lập với xác suất
+  `p_noise=0.5` cộng nhiễu trắng Gauss mức `[max_frame_db − 60 dB, max_frame_db − 40 dB]`; RNG tất định từ
+  SHA-256 của `"x1a:{seed}:{epoch}:{source_index}"`.
+- **Identity & report:** ghi `identity['train_augmentation']` (kèm SHA-256 của `src/data/augment_x1a.py`);
+  checkpoint và report dùng `run_id = X1-L8-lr3e-5-aug` (`checkpoints/xlsr_X1-L8-lr3e-5-aug_seed2026`,
+  `reports/xlsr_X1-L8-lr3e-5-aug_seed2026.json`).
+- **Không chấm test:** theo D038 mục 5, X1A là thí nghiệm khám phá hậu nghiệm chỉ đánh giá trên dev,
+  không đăng ký registry và không có cấp phép/khóa test; seed mặc định là `2026` (mốc khóa thí nghiệm 15/12/2026).
+
+Ví dụ dry-run cục bộ từ worktree W:
+
+```powershell
+$main = 'C:/Users/Admin/Documents/DoAnTTNT'
+$python = "$main/.venv/Scripts/python.exe"
+& $python -B scripts/train_xlsr.py --run-id X1-L8-lr3e-5-aug `
+  --training-seed 2026 --device cpu --dry-run `
+  --train-artifact "$main/data/processed/packed/train_development_20k_v2" `
+  --dev-artifact "$main/data/processed/packed/closed_dev_full_v1" `
+  --pretrained-dir "$main/data/raw/xlsr/wav2vec2-xls-r-300m" `
+  --report-json .cache/x1a01/dry_run_cli.json
+```

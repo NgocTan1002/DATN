@@ -11,7 +11,7 @@ import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, Sequence, cast
+from typing import Any, Callable, Literal, Sequence, cast
 
 import numpy as np
 import torch
@@ -270,6 +270,7 @@ class PackedManifestDataset(Dataset[dict[str, Any]]):
         rms_target_dbfs: float = -25.0,
         minimum_input_rms_dbfs: float = -50.0,
         allow_test: bool = False,
+        pre_crop_transform: Callable[[torch.Tensor, int, int], torch.Tensor] | None = None,
     ) -> None:
         self.artifact_dir = Path(artifact_dir).resolve()
         self.training = training
@@ -278,6 +279,7 @@ class PackedManifestDataset(Dataset[dict[str, Any]]):
         self.peak_target = peak_target
         self.rms_target_dbfs = rms_target_dbfs
         self.minimum_input_rms_dbfs = minimum_input_rms_dbfs
+        self.pre_crop_transform = pre_crop_transform
         self.epoch = 0
 
         if target_samples <= 0:
@@ -478,13 +480,28 @@ class PackedManifestDataset(Dataset[dict[str, Any]]):
             rms_target_dbfs=self.rms_target_dbfs,
             minimum_input_rms_dbfs=self.minimum_input_rms_dbfs,
         )
+        segment_input = amplitude_result.waveform
+        if self.training and self.pre_crop_transform is not None:
+            transformed = self.pre_crop_transform(
+                segment_input,
+                record.source_index,
+                self.epoch,
+            )
+            amplitude_result = apply_amplitude_policy(
+                transformed,
+                self.amplitude_policy,
+                peak_target=self.peak_target,
+                rms_target_dbfs=self.rms_target_dbfs,
+                minimum_input_rms_dbfs=self.minimum_input_rms_dbfs,
+            )
+            segment_input = amplitude_result.waveform
         crop_generator = (
             torch.Generator().manual_seed(self._crop_seed(record.source_index))
             if self.training
             else None
         )
         prepared = fixed_length_segment(
-            amplitude_result.waveform,
+            segment_input,
             self.target_samples,
             training=self.training,
             rng=crop_generator,

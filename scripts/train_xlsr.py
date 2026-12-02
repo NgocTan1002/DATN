@@ -29,7 +29,7 @@ from scripts.kaggle_workflow import source_files
 from scripts.benchmark_xlsr_cuda import sha256
 from src.data.packed import PackedManifestDataset, verify_packed_artifact
 from src.data.xlsr import apply_xlsr_waveform_normalization
-from src.data import lowpass
+from src.data import augment_x1a, lowpass
 from src.metrics.evaluation import evaluate_development_scores
 from src.models.xlsr import XLSRBinaryClassifier, load_xlsr_backbone
 from src.training.full_training import GenerationStore, run_training, write_json
@@ -39,8 +39,12 @@ NORMALIZATION = 'processor_zero_mean_unit_variance'
 GRID = [{'run_id': 'X0', 'layers': 0, 'encoder_lr': None}] + [
     {'run_id': f'X1-L{n}-lr{lr}', 'layers': n, 'encoder_lr': float(lr)}
     for n in (2, 4, 8) for lr in ('1e-5', '3e-5')]
-VARIANTS = {'X1-L8-lr3e-5-lp7k': {'base_run_id': 'X1-L8-lr3e-5',
-            'input_condition': 'lowpass_7k', 'decision': 'D035'}}
+VARIANTS = {
+    'X1-L8-lr3e-5-lp7k': {'base_run_id': 'X1-L8-lr3e-5',
+                          'input_condition': 'lowpass_7k', 'decision': 'D035'},
+    'X1-L8-lr3e-5-aug': {'base_run_id': 'X1-L8-lr3e-5',
+                         'train_augmentation': 'x1a', 'decision': 'D038'},
+}
 SCALE2_GRID = [{'run_id': 'X1-L8-lr3e-5', 'layers': 8, 'encoder_lr': 3e-05}]
 SCALE2_DATA_SPEC = {
     'train_manifest': 'data/manifests/development_scale2_v1.csv',
@@ -78,12 +82,24 @@ class InputConditionDataset(torch.utils.data.Dataset[dict[str, Any]]):
 
 def input_condition_identity(run_id: str) -> dict[str, Any] | None:
     variant = VARIANTS.get(run_id)
-    if variant is None:
+    if variant is None or 'input_condition' not in variant:
         return None
     return {'decision': variant['decision'], 'condition': variant['input_condition'],
             'base_run_id': variant['base_run_id'],
             'filter': lowpass.filter_parameters(variant['input_condition']),
             'implementation_sha256': sha256(Path(lowpass.__file__))}
+
+
+def train_augmentation_identity(run_id: str) -> dict[str, Any] | None:
+    variant = VARIANTS.get(run_id)
+    if variant is None or 'train_augmentation' not in variant:
+        return None
+    return {
+        'decision': variant['decision'],
+        'augmentation': variant['train_augmentation'],
+        'base_run_id': variant['base_run_id'],
+        **augment_x1a.x1a_identity(),
+    }
 
 
 def _validate_shared_d028_fields(plan: dict[str, Any]) -> None:
@@ -167,7 +183,14 @@ def verify_pretrained(directory: Path, plan: dict[str, Any]) -> dict[str, str]:
     return checks
 
 
-def open_artifact(path: Path, plan: dict[str, Any], *, training: bool, seed: int) -> PackedManifestDataset:
+def open_artifact(
+    path: Path,
+    plan: dict[str, Any],
+    *,
+    training: bool,
+    seed: int,
+    pre_crop_transform: Callable[[torch.Tensor, int, int], torch.Tensor] | None = None,
+) -> PackedManifestDataset:
     d = plan['data']
     prefix = 'train' if training else 'development'
     # Kiểm metadata trước khi loader mở memmap; không băm waveform trong dry-run.
@@ -178,7 +201,16 @@ def open_artifact(path: Path, plan: dict[str, Any], *, training: bool, seed: int
         metadata = json.loads((path / 'metadata.json').read_text(encoding='utf-8'))
         if sha256(path / metadata['index_file']) != d[index_key]:
             raise ValueError('Checksum index packed không khớp plan.')
-    ds = PackedManifestDataset(path, training=training, amplitude_policy='peak', seed=seed)
+    if pre_crop_transform is None:
+        ds = PackedManifestDataset(path, training=training, amplitude_policy='peak', seed=seed)
+    else:
+        ds = PackedManifestDataset(
+            path,
+            training=training,
+            amplitude_policy='peak',
+            seed=seed,
+            pre_crop_transform=pre_crop_transform,
+        )
     if (ds.split != d[prefix+'_split'] or ds.split not in ('closed_train','closed_dev')
         or len(ds) != d[prefix+'_samples'] or ds.target_sample_rate != 16000
         or ds.source_manifest_sha256 != d[prefix+'_manifest_sha256']
@@ -566,11 +598,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     pretrained = verify_pretrained(args.pretrained_dir,plan)
     if sha256(ROOT/plan['model']['audio_config']) != plan['model']['audio_config_sha256']:
         raise ValueError('Checksum cấu hình audio không khớp.')
-    train = open_artifact(args.train_artifact or ROOT/plan['data']['train_artifact'],plan,training=True,seed=args.training_seed)
+    condition = input_condition_identity(args.run_id)
+    augmentation = train_augmentation_identity(args.run_id)
+    pre_crop_transform: Callable[[torch.Tensor, int, int], torch.Tensor] | None = None
+    if augmentation is not None:
+        def _apply_x1a_pre_crop(waveform: torch.Tensor, source_index: int, epoch: int) -> torch.Tensor:
+            rng = augment_x1a.x1a_rng(args.training_seed, epoch, source_index)
+            transformed, _ = augment_x1a.apply_x1a(waveform, rng)
+            return transformed
+
+        pre_crop_transform = _apply_x1a_pre_crop
+    train = open_artifact(
+        args.train_artifact or ROOT/plan['data']['train_artifact'],
+        plan,
+        training=True,
+        seed=args.training_seed,
+        pre_crop_transform=pre_crop_transform,
+    )
     try:
         dev = open_artifact(args.dev_artifact or ROOT/plan['data']['development_artifact'],plan,training=False,seed=args.training_seed)
         try:
-            condition = input_condition_identity(args.run_id)
             if condition is not None:
                 train = InputConditionDataset(train, condition['condition'])
                 dev = InputConditionDataset(dev, condition['condition'])
@@ -583,7 +630,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise ValueError('Layerdrop cấu hình pretrain không khớp T14.')
             if args.dry_run:
                 counts = []
-                for configuration in ([run] if condition is not None else plan['grid']):
+                for configuration in ([run] if (condition is not None or augmentation is not None) else plan['grid']):
                     model = timing.phase('model_build', lambda: build_model(backbone,configuration,args.training_seed))
                     counts.append({**configuration,'modes':effective_modes(model),'trainable_parameters':sum(p.numel() for p in model.parameters() if p.requires_grad)})
                 report = {'status':'dry_run','use_test':False,'training_seed':args.training_seed,'data_seed':2026,
@@ -595,6 +642,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     'ready_for_training':False}
                 if condition is not None:
                     report.update(run_id=args.run_id, input_condition=condition)
+                if augmentation is not None:
+                    report.update(run_id=args.run_id, train_augmentation=augmentation)
             else:
                 # Một lần băm toàn waveform khi bắt đầu, resume kiểm metadata/index/kích thước.
                 if not args.resume and not args.technical_smoke:
@@ -616,6 +665,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                             'source_tree_sha256':hashlib.sha256(json.dumps(files,sort_keys=True).encode()).hexdigest()}
                 if condition is not None:
                     identity['input_condition'] = condition
+                if augmentation is not None:
+                    identity['train_augmentation'] = augmentation
                 root = args.run_root or ROOT/plan['outputs']['root_template'].format(run_id=args.run_id,training_seed=args.training_seed)
                 if args.technical_smoke:
                     allowed = (ROOT/'.cache/xlsr-technical-smoke').resolve()
@@ -677,6 +728,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     pretrained_checksums=pretrained,identity=identity,checkpoints=json.loads((root/'LATEST.json').read_text()),device=str(device),use_test=False,
                     train_samples=len(train),development_samples=len(dev),train_shards=len({r.shard for r in train.records}),
                     development_shards=len({r.shard for r in dev.records}))
+                if augmentation is not None:
+                    report['train_augmentation'] = augmentation
             report['hardware'] = copy.deepcopy(hardware)
             report['session_controls'] = {
                 'session_steps': args.smoke_session_steps if args.technical_smoke else args.session_steps,
