@@ -592,3 +592,22 @@ Mỗi mô hình × điều kiện chấm đúng một lần qua file cấp phép
 **Giới hạn:** tăng cường dùng cùng họ biến đổi với SC-02, nên mục 3(b) chủ yếu đo độ bất biến với chính các biến đổi đó, không phải phép thử độc lập. Điều kiện `noise_floor_30` chỉ giữ riêng một phần, vì vẫn là nhiễu trắng. Chỉ 1 seed, nên không ước lượng được dao động giữa các seed. Không tinh chỉnh xác suất hay mức tăng cường. Không loại trừ được các lối tắt khác.
 
 **Không thay đổi:** D028, D029, D031, D032 (registry và kết quả test giữ nguyên), D034, D035, D036, D037; metadata, split, seed dữ liệu 2026, `configs/audio.json`.
+
+## 2026-12-03 — D039: Phép thử định tính ngoài phân bố (OOD-01) cho chương trình minh họa và giới hạn tổng quát hóa
+
+**Xác nhận:** người dùng duyệt ngày 03/12/2026, nguyên văn "Duyệt D039", cho bản nháp do Claude trình bày trong cuộc trò chuyện.
+
+**Bối cảnh:** kết quả chính chỉ áp dụng cho closed protocol của VSASV-HF-public-snapshot-v1. VSASV không có TTS. SC-02 cho thấy X1 ×2 phụ thuộc lối tắt ở mức "mạnh". Câu hỏi về dữ liệu ngoài phân bố được nêu ngày 03/12/2026, sau khi đã mở test, nên đây là phép thử hậu nghiệm.
+
+**Quyết định:**
+
+1. **Dữ liệu:** người dùng tự thu theo 4 nhóm (A giọng thật 3 điều kiện; B TTS từ ít nhất 3 công cụ; C replay; D kênh nén, tùy chọn), dùng 10 câu cố định, lưu tại `data/raw/ood_probe_v1/` kèm metadata. Chỉ dùng giọng người đã đồng ý; không ghi tên thật; không đưa audio vào Git.
+2. **Mô hình và threshold:** X1 ×2 seed 2027 (mô hình demo), X1 ×1 seed 2026 và X1A seed 2026, mỗi mô hình dùng threshold tại EER dev-full của chính nó. Không chỉnh threshold, không huấn luyện hay tinh chỉnh trên dữ liệu OOD.
+3. **Chấm:** dùng nguyên pipeline demo (`app/inference.py`, cửa sổ 4 s bước 2 s, trung bình xác suất). Chấm toàn bộ tệp một lần; không loại tệp sau khi đã xem score, trừ tệp hỏng không giải mã được (ghi rõ lý do).
+4. **Báo cáo:** tỷ lệ đúng theo nhóm, công cụ, thiết bị, kèm CI Wilson 95%, phân bố score, đặc trưng khoảng lặng và nền nhiễu. Báo cáo mọi kết quả, kể cả bất lợi.
+5. **Diễn giải:** kết quả chỉ là minh họa định tính, không phải EER, không thay kết quả chính của D032, D035, D036, và không dùng để chọn mô hình. Không suy rộng thành tuyên bố phát hiện được TTS nói chung.
+6. **Mốc:** dữ liệu xong trước 12/12/2026; kết quả đưa vào mục "Giới hạn" của chương 5.
+
+**Giới hạn:** mẫu nhỏ, ít người nói, không đại diện; công cụ TTS chọn theo khả năng tiếp cận; điều kiện thu không kiểm soát chặt.
+
+**Không thay đổi:** D028–D038, metadata, split, `configs/audio.json`, registry.

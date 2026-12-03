@@ -235,18 +235,16 @@ def select_demo_model(
     return min(candidates, key=lambda item: (item.dev_eer, item.model_id))
 
 
-def load_demo_model(
+def load_xlsr_from_info(
+    info: DemoModelInfo,
     *,
-    model_id: str | None = None,
-    registry_paths: Sequence[str | Path] = DEFAULT_REGISTRY_PATHS,
     weights_dir: str | Path = DEFAULT_WEIGHTS_DIR,
     root_dir: Path = ROOT,
     backbone_loader: Callable[..., nn.Module] | None = None,
     expected_trainable_params: int = EXPECTED_XLSR_TRAINABLE_PARAMS,
     log_stream: Any = sys.stderr,
-) -> tuple[XLSRBinaryClassifier, DemoModelInfo]:
-    """Nạp mô hình X1 đã chọn, kiểm tra SHA-256 checkpoint và số tham số trainable."""
-    info = select_demo_model(registry_paths, model_id=model_id, root_dir=root_dir)
+) -> XLSRBinaryClassifier:
+    """Nạp mô hình XLS-R từ DemoModelInfo, kiểm tra SHA-256 checkpoint và số tham số trainable."""
     weights_path = Path(weights_dir)
     reject_closed_test_path(weights_path)
     reject_closed_test_path(info.checkpoint_path)
@@ -316,6 +314,29 @@ def load_demo_model(
             file=log_stream,
         )
 
+    return model
+
+
+def load_demo_model(
+    *,
+    model_id: str | None = None,
+    registry_paths: Sequence[str | Path] = DEFAULT_REGISTRY_PATHS,
+    weights_dir: str | Path = DEFAULT_WEIGHTS_DIR,
+    root_dir: Path = ROOT,
+    backbone_loader: Callable[..., nn.Module] | None = None,
+    expected_trainable_params: int = EXPECTED_XLSR_TRAINABLE_PARAMS,
+    log_stream: Any = sys.stderr,
+) -> tuple[XLSRBinaryClassifier, DemoModelInfo]:
+    """Nạp mô hình X1 đã chọn, kiểm tra SHA-256 checkpoint và số tham số trainable."""
+    info = select_demo_model(registry_paths, model_id=model_id, root_dir=root_dir)
+    model = load_xlsr_from_info(
+        info,
+        weights_dir=weights_dir,
+        root_dir=root_dir,
+        backbone_loader=backbone_loader,
+        expected_trainable_params=expected_trainable_params,
+        log_stream=log_stream,
+    )
     return model, info
 
 
