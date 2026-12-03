@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Minh họa phát hiện tiếng nói giả mạo (XLS-R)</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #dbe2ea;
+      --text: #16202a;
+      --muted: #556372;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --real-bg: #ecfdf5;
+      --real-border: #10b981;
+      --real-text: #065f46;
+      --spoof-bg: #fef2f2;
+      --spoof-border: #ef4444;
+      --spoof-text: #991b1b;
+      --warn-bg: #fffbeb;
+      --warn-border: #f59e0b;
+      --warn-text: #92400e;
+      --radius: 10px;
+      --font-sans: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+      --font-mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 24px 16px 48px;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+      display: grid;
+      gap: 18px;
+    }
+
+    header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 24px;
+    }
+
+    header h1 {
+      margin: 0 0 6px;
+      font-size: 1.45rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    header p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.94rem;
+    }
+
+    .grid-two {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 18px;
+    }
+
+    @media (max-width: 820px) {
+      .grid-two {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+    }
+
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 1.05rem;
+      font-weight: 600;
+    }
+
+    .dropzone {
+      border: 2px dashed #94a3b8;
+      border-radius: var(--radius);
+      padding: 26px 16px;
+      text-align: center;
+      background: var(--surface-alt);
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .dropzone.dragover {
+      border-color: var(--primary);
+      background: #eff6ff;
+    }
+
+    .dropzone strong {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 0.98rem;
+    }
+
+    .dropzone span {
+      color: var(--muted);
+      font-size: 0.86rem;
+    }
+
+    .file-meta {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 0.88rem;
+      display: none;
+    }
+
+    .file-meta.visible {
+      display: block;
+    }
+
+    audio {
+      width: 100%;
+      margin-top: 12px;
+      display: none;
+    }
+
+    audio.visible {
+      display: block;
+    }
+
+    .actions {
+      margin-top: 14px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 10px 18px;
+      font-size: 0.94rem;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+    }
+
+    .btn-primary:disabled {
+      background: #94a3b8;
+      cursor: not-allowed;
+    }
+
+    .btn-secondary {
+      background: #e2e8f0;
+      color: var(--text);
+    }
+
+    .status-text {
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    .kv-list {
+      display: grid;
+      gap: 8px;
+      font-size: 0.9rem;
+    }
+
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid #eef2f6;
+    }
+
+    .kv-row:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    .kv-key {
+      color: var(--muted);
+    }
+
+    .kv-val {
+      font-family: var(--font-mono);
+      font-size: 0.86rem;
+      text-align: right;
+      word-break: break-all;
+    }
+
+    .alert {
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 0.9rem;
+      border: 1px solid transparent;
+    }
+
+    .alert-warn {
+      background: var(--warn-bg);
+      border-color: var(--warn-border);
+      color: var(--warn-text);
+    }
+
+    .alert-error {
+      background: var(--spoof-bg);
+      border-color: var(--spoof-border);
+      color: var(--spoof-text);
+      display: none;
+    }
+
+    .alert-error.visible {
+      display: block;
+    }
+
+    .result-section {
+      display: none;
+      gap: 18px;
+    }
+
+    .result-section.visible {
+      display: grid;
+    }
+
+    .verdict-banner {
+      border-radius: var(--radius);
+      padding: 16px 20px;
+      border: 2px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    .verdict-banner.real {
+      background: var(--real-bg);
+      border-color: var(--real-border);
+      color: var(--real-text);
+    }
+
+    .verdict-banner.spoof {
+      background: var(--spoof-bg);
+      border-color: var(--spoof-border);
+      color: var(--spoof-text);
+    }
+
+    .verdict-label {
+      font-size: 0.84rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-weight: 600;
+    }
+
+    .verdict-value {
+      font-size: 1.7rem;
+      font-weight: 800;
+      line-height: 1.2;
+    }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+
+    @media (max-width: 720px) {
+      .metrics-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    .metric-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+
+    .metric-title {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .metric-number {
+      font-family: var(--font-mono);
+      font-size: 1.12rem;
+      font-weight: 700;
+    }
+
+    .metric-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .timeline-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    svg#timelineSvg {
+      width: 100%;
+      min-width: 520px;
+      height: 250px;
+      display: block;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+      margin-top: 12px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 7px 10px;
+      border-bottom: 1px solid #eef2f6;
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      background: var(--surface-alt);
+    }
+
+    td.mono {
+      font-family: var(--font-mono);
+    }
+
+    .limit-box {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-left: 4px solid #475569;
+      border-radius: var(--radius);
+      padding: 16px 20px;
+    }
+
+    .limit-box h2 {
+      margin: 0 0 8px;
+      font-size: 1rem;
+    }
+
+    .limit-box ul {
+      margin: 0;
+      padding-left: 20px;
+      font-size: 0.9rem;
+      color: #334155;
+    }
+
+    .limit-box li + li {
+      margin-top: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Chương trình minh họa phát hiện tiếng nói giả mạo tiếng Việt</h1>
+      <p>
+        Chạy hoàn toàn cục bộ, ngoại tuyến trên CPU với mô hình XLS-R fine-tune một phần (họ X1).
+        Điểm score càng cao tương ứng với xác suất giả mạo (spoof) càng lớn.
+      </p>
+    </header>
+
+    <div class="grid-two">
+      <section class="card">
+        <h2>1. Tải tệp âm thanh để kiểm tra</h2>
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Chọn hoặc kéo thả tệp âm thanh">
+          <strong>Chọn tệp hoặc kéo thả vào đây</strong>
+          <span>Hỗ trợ .wav, .flac, .ogg, .mp3 · Tối đa 50 MB · Tối đa 120 giây</span>
+          <input id="fileInput" type="file" accept=".wav,.flac,.ogg,.mp3,audio/*" hidden />
+        </div>
+
+        <div id="fileMeta" class="file-meta"></div>
+        <audio id="audioPlayer" controls></audio>
+
+        <div class="actions">
+          <button id="analyzeBtn" class="btn-primary" type="button" disabled>Phân tích</button>
+          <button id="clearBtn" class="btn-secondary" type="button" style="display:none;">Chọn lại</button>
+          <span id="statusText" class="status-text">Chưa chọn tệp âm thanh.</span>
+        </div>
+
+        <div id="errorBox" class="alert alert-error" style="margin-top:12px;"></div>
+      </section>
+
+      <section class="card">
+        <h2>2. Thông tin mô hình &amp; giao thức suy luận</h2>
+        <div class="kv-list" id="modelInfoList">
+          <div class="kv-row"><span class="kv-key">Model ID</span><span class="kv-val" id="infoModelId">Đang tải...</span></div>
+          <div class="kv-row"><span class="kv-key">Dev EER (closed_dev)</span><span class="kv-val" id="infoDevEer">...</span></div>
+          <div class="kv-row"><span class="kv-key">Threshold (closed_dev)</span><span class="kv-val" id="infoThreshold">...</span></div>
+          <div class="kv-row"><span class="kv-key">Nguồn registry</span><span class="kv-val" id="infoRegistry">...</span></div>
+          <div class="kv-row"><span class="kv-key">Cửa sổ / Bước nhảy</span><span class="kv-val" id="infoWindow">...</span></div>
+          <div class="kv-row"><span class="kv-key">Tổng hợp toàn tệp</span><span class="kv-val">Trung bình xác suất cửa sổ</span></div>
+        </div>
+      </section>
+    </div>
+
+    <section id="resultSection" class="result-section">
+      <div id="warningsBox" class="alert alert-warn" style="display:none;"></div>
+
+      <div class="card" style="display:grid; gap:14px;">
+        <div id="verdictBanner" class="verdict-banner">
+          <div>
+            <div class="verdict-label">Kết luận toàn tệp (so với threshold closed_dev)</div>
+            <div id="verdictValue" class="verdict-value">—</div>
+          </div>
+          <div style="text-align:right;">
+            <div class="verdict-label">Xác suất giả mạo toàn tệp</div>
+            <div id="fileScoreHero" class="verdict-value">—</div>
+          </div>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="metric-box">
+            <div class="metric-title">Score toàn tệp (TB)</div>
+            <div class="metric-number" id="metricFileScore">—</div>
+            <div class="metric-sub" id="metricThresholdSub">Ngưỡng: —</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-title">Cửa sổ Max (tham khảo)</div>
+            <div class="metric-number" id="metricMaxScore">—</div>
+            <div class="metric-sub" id="metricMaxRange">Đoạn: —</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-title">Thời lượng / Sample rate</div>
+            <div class="metric-number" id="metricDuration">—</div>
+            <div class="metric-sub" id="metricSampleRate">SR gốc: —</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-title">Số cửa sổ / Thời gian xử lý</div>
+            <div class="metric-number" id="metricWindows">—</div>
+            <div class="metric-sub" id="metricLatency">CPU: —</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>3. Timeline xác suất giả mạo theo cửa sổ 4 giây</h2>
+        <p style="margin:0 0 10px; font-size:0.86rem; color:var(--muted);">
+          Mỗi cột thể hiện xác suất giả mạo (<code>p_spoof</code>) của một cửa sổ. Đường nét đứt ngang là
+          <code>threshold</code> cố định từ <code>closed_dev</code>. Cửa sổ Max được tô viền đậm để tham khảo,
+          không dùng thay thế trung bình toàn tệp làm kết luận chính.
+        </p>
+        <div class="timeline-wrap">
+          <svg id="timelineSvg" viewBox="0 0 760 250" role="img" aria-label="Biểu đồ timeline xác suất giả mạo theo cửa sổ"></svg>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Khoảng thời gian (s)</th>
+              <th>Xác suất giả mạo (p_spoof)</th>
+              <th>Ghi chú</th>
+            </tr>
+          </thead>
+          <tbody id="windowTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="limit-box">
+      <h2>Giới hạn</h2>
+      <ul>
+        <li>
+          Kết quả chỉ áp dụng cho dữ liệu kiểu <code>VSASV-HF-public-snapshot-v1</code> (closed protocol),
+          chỉ mang tính minh họa nghiên cứu, <strong>không phải công cụ giám định pháp lý</strong>.
+        </li>
+        <li>
+          Mô hình X1 ×2 có dấu hiệu dựa vào khoảng lặng hoặc nền nhiễu
+          (<code>reports/shortcut_probe_sc02_scale2.md</code>), nên tệp đã cắt khoảng lặng hoặc có nhiễu nền
+          có thể bị chấm lệch.
+        </li>
+        <li>
+          Ngưỡng quyết định được giữ cố định từ tập <code>closed_dev</code>, không tự điều chỉnh theo tệp người dùng.
+        </li>
+      </ul>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const dropzone = document.getElementById("dropzone");
+      const fileInput = document.getElementById("fileInput");
+      const fileMeta = document.getElementById("fileMeta");
+      const audioPlayer = document.getElementById("audioPlayer");
+      const analyzeBtn = document.getElementById("analyzeBtn");
+      const clearBtn = document.getElementById("clearBtn");
+      const statusText = document.getElementById("statusText");
+      const errorBox = document.getElementById("errorBox");
+      const resultSection = document.getElementById("resultSection");
+      const warningsBox = document.getElementById("warningsBox");
+      const verdictBanner = document.getElementById("verdictBanner");
+      const verdictValue = document.getElementById("verdictValue");
+      const fileScoreHero = document.getElementById("fileScoreHero");
+      const metricFileScore = document.getElementById("metricFileScore");
+      const metricThresholdSub = document.getElementById("metricThresholdSub");
+      const metricMaxScore = document.getElementById("metricMaxScore");
+      const metricMaxRange = document.getElementById("metricMaxRange");
+      const metricDuration = document.getElementById("metricDuration");
+      const metricSampleRate = document.getElementById("metricSampleRate");
+      const metricWindows = document.getElementById("metricWindows");
+      const metricLatency = document.getElementById("metricLatency");
+      const timelineSvg = document.getElementById("timelineSvg");
+      const windowTableBody = document.getElementById("windowTableBody");
+
+      let selectedFile = null;
+      let objectUrl = null;
+      let maxUploadBytes = 50 * 1024 * 1024;
+
+      function formatProb(p) {
+        return `${(p * 100).toFixed(2)}% (${p.toFixed(6)})`;
+      }
+
+      function showError(msg) {
+        errorBox.textContent = msg;
+        errorBox.classList.add("visible");
+      }
+
+      function clearError() {
+        errorBox.textContent = "";
+        errorBox.classList.remove("visible");
+      }
+
+      function clearSelection() {
+        selectedFile = null;
+        if (objectUrl) {
+          URL.revokeObjectURL(objectUrl);
+          objectUrl = null;
+        }
+        fileInput.value = "";
+        fileMeta.classList.remove("visible");
+        fileMeta.textContent = "";
+        audioPlayer.classList.remove("visible");
+        audioPlayer.removeAttribute("src");
+        analyzeBtn.disabled = true;
+        clearBtn.style.display = "none";
+        statusText.textContent = "Chưa chọn tệp âm thanh.";
+        clearError();
+      }
+
+      function setSelectedFile(file) {
+        clearError();
+        if (!file) {
+          clearSelection();
+          return;
+        }
+        if (file.size > maxUploadBytes) {
+          showError(`Kích thước tệp (${(file.size / (1024 * 1024)).toFixed(2)} MB) vượt quá giới hạn 50 MB.`);
+          return;
+        }
+        selectedFile = file;
+        if (objectUrl) {
+          URL.revokeObjectURL(objectUrl);
+        }
+        objectUrl = URL.createObjectURL(file);
+        audioPlayer.src = objectUrl;
+        audioPlayer.classList.add("visible");
+
+        const sizeKb = (file.size / 1024).toFixed(1);
+        fileMeta.textContent = `Đã chọn: ${file.name} (${sizeKb} KB)`;
+        fileMeta.classList.add("visible");
+        analyzeBtn.disabled = false;
+        clearBtn.style.display = "inline-block";
+        statusText.textContent = "Sẵn sàng phân tích.";
+      }
+
+      function svgEl(tag, attrs, textContent) {
+        const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        for (const [k, v] of Object.entries(attrs || {})) {
+          el.setAttribute(k, String(v));
+        }
+        if (textContent !== undefined) {
+          el.textContent = textContent;
+        }
+        return el;
+      }
+
+      function renderTimeline(data) {
+        while (timelineSvg.firstChild) {
+          timelineSvg.removeChild(timelineSvg.firstChild);
+        }
+
+        const width = 760;
+        const height = 250;
+        const padLeft = 56;
+        const padRight = 24;
+        const padTop = 24;
+        const padBottom = 42;
+        const plotW = width - padLeft - padRight;
+        const plotH = height - padTop - padBottom;
+
+        const windows = data.window_scores || [];
+        const maxT = Math.max(
+          windows.length > 0 ? windows[windows.length - 1].end_s : 4.0,
+          data.duration_s || 4.0,
+          0.1
+        );
+        const threshold = Number(data.threshold || 0);
+        const maxIdx = data.max_window ? Number(data.max_window.index) : -1;
+
+        function xOf(t) {
+          return padLeft + (t / maxT) * plotW;
+        }
+        function yOf(p) {
+          return padTop + (1 - Math.max(0, Math.min(1, p))) * plotH;
+        }
+
+        // Lưới ngang và nhãn trục Y
+        [0, 0.25, 0.5, 0.75, 1.0].forEach((tick) => {
+          const y = yOf(tick);
+          timelineSvg.appendChild(
+            svgEl("line", {
+              x1: padLeft,
+              y1: y,
+              x2: width - padRight,
+              y2: y,
+              stroke: "#e2e8f0",
+              "stroke-width": 1,
+            })
+          );
+          timelineSvg.appendChild(
+            svgEl(
+              "text",
+              {
+                x: padLeft - 8,
+                y: y + 4,
+                "text-anchor": "end",
+                "font-size": 11,
+                fill: "#475569",
+              },
+              tick.toFixed(2)
+            )
+          );
+        });
+
+        // Trục X và Y
+        timelineSvg.appendChild(
+          svgEl("line", {
+            x1: padLeft,
+            y1: padTop,
+            x2: padLeft,
+            y2: padTop + plotH,
+            stroke: "#64748b",
+            "stroke-width": 1.2,
+          })
+        );
+        timelineSvg.appendChild(
+          svgEl("line", {
+            x1: padLeft,
+            y1: padTop + plotH,
+            x2: width - padRight,
+            y2: padTop + plotH,
+            stroke: "#64748b",
+            "stroke-width": 1.2,
+          })
+        );
+
+        // Vẽ cột theo vị trí cửa sổ (tránh chồng đè bằng dải đều hoặc khoảng thu gọn)
+        const n = windows.length;
+        const slotW = n > 0 ? plotW / n : plotW;
+        windows.forEach((win, idx) => {
+          const cx = n === 1 ? padLeft + plotW / 2 : padLeft + idx * slotW + slotW / 2;
+          const barW = Math.min(48, Math.max(10, slotW * 0.66));
+          const x = cx - barW / 2;
+          const y = yOf(win.p_spoof);
+          const barH = Math.max(2, padTop + plotH - y);
+          const isSpoof = win.p_spoof >= threshold;
+          const isMax = idx === maxIdx;
+
+          const rect = svgEl("rect", {
+            x: x.toFixed(1),
+            y: y.toFixed(1),
+            width: barW.toFixed(1),
+            height: barH.toFixed(1),
+            rx: 3,
+            fill: isSpoof ? "#ef4444" : "#10b981",
+            "fill-opacity": isMax ? "0.95" : "0.75",
+            stroke: isMax ? "#0f172a" : "none",
+            "stroke-width": isMax ? "2" : "0",
+          });
+          const title = svgEl(
+            "title",
+            {},
+            `Cửa sổ #${idx + 1} [${win.start_s.toFixed(2)}s – ${win.end_s.toFixed(2)}s]: p_spoof=${win.p_spoof.toFixed(6)}`
+          );
+          rect.appendChild(title);
+          timelineSvg.appendChild(rect);
+
+          // Nhãn thời gian dưới trục X (giới hạn số nhãn để không rối)
+          const stepLabel = Math.max(1, Math.ceil(n / 10));
+          if (idx % stepLabel === 0 || idx === n - 1) {
+            timelineSvg.appendChild(
+              svgEl(
+                "text",
+                {
+                  x: cx.toFixed(1),
+                  y: padTop + plotH + 16,
+                  "text-anchor": "middle",
+                  "font-size": 10.5,
+                  fill: "#475569",
+                },
+                `${win.start_s.toFixed(1)}-${win.end_s.toFixed(1)}s`
+              )
+            );
+          }
+
+          if (n <= 12 || isMax) {
+            timelineSvg.appendChild(
+              svgEl(
+                "text",
+                {
+                  x: cx.toFixed(1),
+                  y: Math.max(padTop + 10, y - 5).toFixed(1),
+                  "text-anchor": "middle",
+                  "font-size": 10,
+                  "font-weight": isMax ? "700" : "400",
+                  fill: "#1e293b",
+                },
+                `${(win.p_spoof * 100).toFixed(1)}%`
+              )
+            );
+          }
+        });
+
+        // Đường threshold cố định
+        const ty = yOf(threshold);
+        timelineSvg.appendChild(
+          svgEl("line", {
+            x1: padLeft,
+            y1: ty.toFixed(1),
+            x2: width - padRight,
+            y2: ty.toFixed(1),
+            stroke: "#1d4ed8",
+            "stroke-width": 2,
+            "stroke-dasharray": "6 4",
+          })
+        );
+        timelineSvg.appendChild(
+          svgEl(
+            "text",
+            {
+              x: width - padRight - 4,
+              y: Math.max(padTop + 12, ty - 6).toFixed(1),
+              "text-anchor": "end",
+              "font-size": 11,
+              "font-weight": "700",
+              fill: "#1d4ed8",
+            },
+            `threshold = ${threshold.toFixed(6)}`
+          )
+        );
+
+        // Nhãn trục X
+        timelineSvg.appendChild(
+          svgEl(
+            "text",
+            {
+              x: padLeft + plotW / 2,
+              y: height - 6,
+              "text-anchor": "middle",
+              "font-size": 11,
+              fill: "#475569",
+            },
+            "Cửa sổ thời gian (giây)"
+          )
+        );
+      }
+
+      function renderResult(data) {
+        resultSection.classList.add("visible");
+
+        if (data.warnings && data.warnings.length > 0) {
+          warningsBox.textContent = data.warnings.join(" ");
+          warningsBox.style.display = "block";
+        } else {
+          warningsBox.style.display = "none";
+          warningsBox.textContent = "";
+        }
+
+        const isSpoof = data.verdict === "Giả mạo";
+        verdictBanner.className = "verdict-banner " + (isSpoof ? "spoof" : "real");
+        verdictValue.textContent = data.verdict;
+        fileScoreHero.textContent = `${(data.file_score * 100).toFixed(2)}%`;
+
+        metricFileScore.textContent = data.file_score.toFixed(6);
+        metricThresholdSub.textContent = `Threshold: ${data.threshold.toFixed(6)}`;
+
+        if (data.max_window) {
+          metricMaxScore.textContent = data.max_window.p_spoof.toFixed(6);
+          metricMaxRange.textContent =
+            `Cửa sổ #${data.max_window.index + 1}: ` +
+            `${data.max_window.start_s.toFixed(2)}s – ${data.max_window.end_s.toFixed(2)}s`;
+        }
+
+        metricDuration.textContent = `${data.duration_s.toFixed(2)} s`;
+        metricSampleRate.textContent = `SR gốc: ${data.sample_rate_goc} Hz`;
+        metricWindows.textContent = `${data.n_windows}`;
+        metricLatency.textContent = `CPU: ${data.processing_time_s.toFixed(2)} s`;
+
+        renderTimeline(data);
+
+        windowTableBody.innerHTML = "";
+        (data.window_scores || []).forEach((win, idx) => {
+          const tr = document.createElement("tr");
+          const isMax = data.max_window && idx === data.max_window.index;
+          const above = win.p_spoof >= data.threshold;
+          const noteParts = [];
+          if (isMax) noteParts.push("Cửa sổ Max");
+          noteParts.push(above ? "≥ threshold" : "< threshold");
+
+          tr.innerHTML =
+            `<td class="mono">${idx + 1}</td>` +
+            `<td class="mono">${win.start_s.toFixed(2)} – ${win.end_s.toFixed(2)}</td>` +
+            `<td class="mono">${formatProb(win.p_spoof)}</td>` +
+            `<td>${noteParts.join(" · ")}</td>`;
+          windowTableBody.appendChild(tr);
+        });
+      }
+
+      async function loadModelInfo() {
+        try {
+          const resp = await fetch("/api/info");
+          if (!resp.ok) throw new Error("HTTP " + resp.status);
+          const info = await resp.json();
+          document.getElementById("infoModelId").textContent = info.model_id;
+          document.getElementById("infoDevEer").textContent =
+            `${(info.dev_eer * 100).toFixed(4)}% (${info.dev_eer.toFixed(6)})`;
+          document.getElementById("infoThreshold").textContent = info.threshold.toFixed(6);
+          document.getElementById("infoRegistry").textContent = info.registry;
+          document.getElementById("infoWindow").textContent =
+            `${info.window_seconds.toFixed(1)} s / ${info.hop_seconds.toFixed(1)} s (${info.target_sample_rate} Hz)`;
+          if (info.max_upload_mb) {
+            maxUploadBytes = info.max_upload_mb * 1024 * 1024;
+          }
+        } catch (err) {
+          document.getElementById("infoModelId").textContent = "Không tải được thông tin mô hình";
+        }
+      }
+
+      dropzone.addEventListener("click", () => fileInput.click());
+      dropzone.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          fileInput.click();
+        }
+      });
+
+      dropzone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        dropzone.classList.add("dragover");
+      });
+      dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+      dropzone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropzone.classList.remove("dragover");
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          setSelectedFile(e.dataTransfer.files[0]);
+        }
+      });
+
+      fileInput.addEventListener("change", () => {
+        if (fileInput.files && fileInput.files.length > 0) {
+          setSelectedFile(fileInput.files[0]);
+        }
+      });
+
+      clearBtn.addEventListener("click", clearSelection);
+
+      analyzeBtn.addEventListener("click", async () => {
+        if (!selectedFile) return;
+        clearError();
+        analyzeBtn.disabled = true;
+        statusText.textContent = "Đang phân tích trên CPU...";
+
+        const formData = new FormData();
+        formData.append("file", selectedFile, selectedFile.name);
+
+        try {
+          const resp = await fetch("/api/predict", {
+            method: "POST",
+            body: formData,
+          });
+          const data = await resp.json();
+          if (!resp.ok) {
+            throw new Error(data.error || `Lỗi máy chủ (HTTP ${resp.status})`);
+          }
+          renderResult(data);
+          statusText.textContent = `Hoàn tất trong ${data.processing_time_s.toFixed(2)} giây.`;
+        } catch (err) {
+          showError(err && err.message ? err.message : "Lỗi không xác định khi phân tích.");
+          statusText.textContent = "Phân tích thất bại.";
+        } finally {
+          analyzeBtn.disabled = !selectedFile;
+        }
+      });
+
+      loadModelInfo();
+    })();
+  </script>
+</body>
+</html>

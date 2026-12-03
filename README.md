@@ -308,6 +308,10 @@ python scripts/smoke_test_xlsr.py
 
 Đây là chuẩn bị kỹ thuật, chưa phải kết quả XLS-R pretrained hoặc cấu hình khoa học đã khóa. Ứng viên `facebook/wav2vec2-xls-r-300m` đã được ghim bằng revision bất biến và checksum cấu hình nhưng chưa tải trọng số; cơ chế checkpoint riêng đã đạt exact-resume CPU cho trainable state, optimizer, sampler, progress và RNG. D024 đã chuẩn bị pilot X0 ghép cặp chỉ trên train/development để so sánh `pipeline_only` với zero-mean/unit-variance sau đoạn 4 giây; readiness vẫn đóng cho đến khi có trọng số đã băm và số đo CUDA khóa batch/ngân sách chung. Dependency tùy chọn tách khỏi B0; hướng dẫn freeze/unfreeze, đầu vào và vấn đề normalization nằm tại [docs/guides/xlsr_technical_smoke.md](docs/guides/xlsr_technical_smoke.md). Báo cáo thực chạy: [reports/xlsr_cpu_smoke.json](reports/xlsr_cpu_smoke.json), [reports/xlsr_exact_resume_preflight.md](reports/xlsr_exact_resume_preflight.md) và [reports/xlsr_normalization_pilot_preflight.md](reports/xlsr_normalization_pilot_preflight.md).
 
+## Chương trình minh họa (Demo)
+
+Chương trình minh họa ngoại tuyến (`app/`) nhận tệp âm thanh (`.wav`, `.flac`, `.ogg`, `.mp3`) và trả về xác suất giả mạo theo giao thức cửa sổ khóa trong `configs/audio.json`, hỗ trợ cả giao diện web cục bộ (`python -m app.server`) và dòng lệnh (`python -m app.cli`). Xem chi tiết cài đặt, cách sử dụng và giới hạn tại [hướng dẫn sử dụng demo](docs/guides/demo.md).
+
 ## Cấu trúc dự án
 
 ```text
