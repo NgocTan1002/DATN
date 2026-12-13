@@ -1,0 +1,841 @@
+{
+  "src_dir": "baocao\\bao_cao_cuoi",
+  "template": "baocao\\Huong-dan-trinh-bay-DATN-26-2-2020.docx",
+  "out_docx": "baocao\\bao_cao_cuoi\\build\\DATN_NguyenNgocTan.docx",
+  "pandoc_version": "3.9",
+  "counts": {
+    "heading_1": 6,
+    "heading_2": 67,
+    "heading_3": 55,
+    "heading_1n": 7,
+    "coverb_headings": 3,
+    "figures": 10,
+    "figure_captions": 10,
+    "table_captions": 38,
+    "tables": 39,
+    "equations": 13,
+    "cited_references": 19,
+    "unused_references": 0,
+    "citation_occurrences": 39,
+    "placeholders": 0
+  },
+  "cited_keys": [
+    "asvspoof2019",
+    "asvspoof2021",
+    "vsasv",
+    "sahidullah2015",
+    "lightcnn",
+    "lavrentyeva2019",
+    "aasist",
+    "wav2vec2",
+    "xlsr",
+    "tak2022",
+    "wang2022ssl",
+    "geirhos2020",
+    "muller2021",
+    "vsasv_hf",
+    "transformer",
+    "pasad2021",
+    "snyder2018",
+    "howard2018",
+    "efron1993"
+  ],
+  "unused_keys": [],
+  "small_tables": [
+    "Bảng 3.7 Tập đánh giá mở rộng sau khử trùng (9 cột)",
+    "Bảng 5.2 EER của B0 v2 trên dev-full theo epoch (8 cột)",
+    "Bảng 5.7 Kết quả trên test-full (TB ± SD qua 3 hạt giống; ngưỡng cố định từ dev-full) (7 cột)",
+    "Bảng 5.13 Kết quả phép can thiệp khoảng lặng và nền nhiễu trên 2.000 mẫu dev (hạt giống 2026) (7 cột)",
+    "Bảng PL1.1 Kết quả 36 lượt chấm trên test-full (11 cột)",
+    "Bảng PL2.1 Các mô hình trong ba sổ đăng ký (8 cột)"
+  ],
+  "landscape_tables": [
+    "Bảng PL1.1 Kết quả 36 lượt chấm trên test-full",
+    "Bảng PL2.1 Các mô hình trong ba sổ đăng ký"
+  ],
+  "placeholders": [],
+  "heading_number_checks": [
+    {
+      "level": "Heading 1",
+      "markdown_number": "CHƯƠNG 1",
+      "word_number": "CHƯƠNG 1",
+      "title": "GIỚI THIỆU"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "1.1",
+      "word_number": "1.1",
+      "title": "Đặt vấn đề"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "1.2",
+      "word_number": "1.2",
+      "title": "Tình hình nghiên cứu"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "1.3",
+      "word_number": "1.3",
+      "title": "Mục tiêu và câu hỏi nghiên cứu"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "1.4",
+      "word_number": "1.4",
+      "title": "Đối tượng và phạm vi nghiên cứu"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "1.5",
+      "word_number": "1.5",
+      "title": "Phương pháp nghiên cứu"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "1.6",
+      "word_number": "1.6",
+      "title": "Đóng góp của đồ án"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "1.7",
+      "word_number": "1.7",
+      "title": "Bố cục báo cáo"
+    },
+    {
+      "level": "Heading 1",
+      "markdown_number": "CHƯƠNG 2",
+      "word_number": "CHƯƠNG 2",
+      "title": "CƠ SỞ LÝ THUYẾT"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "2.1",
+      "word_number": "2.1",
+      "title": "Bài toán phát hiện tiếng nói giả mạo"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "2.1.1",
+      "word_number": "2.1.1",
+      "title": "Vị trí của bộ phát hiện giả mạo"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "2.1.2",
+      "word_number": "2.1.2",
+      "title": "Phát biểu bài toán"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "2.1.3",
+      "word_number": "2.1.3",
+      "title": "Kịch bản tấn công"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "2.2",
+      "word_number": "2.2",
+      "title": "Các dạng tấn công giả mạo"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "2.3",
+      "word_number": "2.3",
+      "title": "Các bộ dữ liệu liên quan"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "2.4",
+      "word_number": "2.4",
+      "title": "Đặc trưng LFCC"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "2.5",
+      "word_number": "2.5",
+      "title": "Mạng LCNN và cơ chế Max-Feature-Map"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "2.6",
+      "word_number": "2.6",
+      "title": "Học biểu diễn tự giám sát: wav2vec 2.0 và XLS-R"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "2.6.1",
+      "word_number": "2.6.1",
+      "title": "Học tự giám sát cho tiếng nói"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "2.6.2",
+      "word_number": "2.6.2",
+      "title": "Kiến trúc wav2vec 2.0"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "2.6.3",
+      "word_number": "2.6.3",
+      "title": "XLS-R"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "2.6.4",
+      "word_number": "2.6.4",
+      "title": "Mô hình tự giám sát cho phát hiện giả mạo"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "2.7",
+      "word_number": "2.7",
+      "title": "Gộp theo thời gian và bộ phân loại"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "2.8",
+      "word_number": "2.8",
+      "title": "Chiến lược sử dụng mô hình tiền huấn luyện"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "2.9",
+      "word_number": "2.9",
+      "title": "Chỉ số đánh giá"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "2.9.1",
+      "word_number": "2.9.1",
+      "title": "Tỷ lệ báo nhầm, tỷ lệ bỏ sót và EER"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "2.9.2",
+      "word_number": "2.9.2",
+      "title": "ROC-AUC"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "2.9.3",
+      "word_number": "2.9.3",
+      "title": "Macro-F1 và ngưỡng cố định"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "2.9.4",
+      "word_number": "2.9.4",
+      "title": "Khoảng tin cậy bootstrap theo người nói"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "2.10",
+      "word_number": "2.10",
+      "title": "Học đường tắt và kiểm tra tính hợp lệ"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "2.10.1",
+      "word_number": "2.10.1",
+      "title": "Khái niệm"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "2.10.2",
+      "word_number": "2.10.2",
+      "title": "Các phép kiểm tra"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "2.11",
+      "word_number": "2.11",
+      "title": "Kết luận chương"
+    },
+    {
+      "level": "Heading 1",
+      "markdown_number": "CHƯƠNG 3",
+      "word_number": "CHƯƠNG 3",
+      "title": "DỮ LIỆU VÀ GIAO THỨC THỰC NGHIỆM"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "3.1",
+      "word_number": "3.1",
+      "title": "Bản phát hành dữ liệu VSASV"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "3.1.1",
+      "word_number": "3.1.1",
+      "title": "Kiểm kê thông tin mô tả"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "3.1.2",
+      "word_number": "3.1.2",
+      "title": "Tần số lấy mẫu và thời lượng"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "3.2",
+      "word_number": "3.2",
+      "title": "Giao thức chia tập theo người nói"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "3.3",
+      "word_number": "3.3",
+      "title": "Phạm vi âm thanh truy cập được"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "3.4",
+      "word_number": "3.4",
+      "title": "Tập huấn luyện 15.885 mẫu và khử trùng nội dung"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "3.4.1",
+      "word_number": "3.4.1",
+      "title": "Phát hiện nội dung trùng"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "3.4.2",
+      "word_number": "3.4.2",
+      "title": "Quy tắc khử trùng"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "3.4.3",
+      "word_number": "3.4.3",
+      "title": "Danh sách 20.000 mẫu"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "3.5",
+      "word_number": "3.5",
+      "title": "Tập huấn luyện mở rộng gấp đôi (×2)"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "3.6",
+      "word_number": "3.6",
+      "title": "Tập đánh giá mở rộng dev-full và test-full"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "3.7",
+      "word_number": "3.7",
+      "title": "Tiền xử lý âm thanh"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "3.7.1",
+      "word_number": "3.7.1",
+      "title": "Quy trình chung"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "3.7.2",
+      "word_number": "3.7.2",
+      "title": "Chính sách biên độ"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "3.8",
+      "word_number": "3.8",
+      "title": "Dữ liệu dạng sóng đóng gói"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "3.9",
+      "word_number": "3.9",
+      "title": "Nguyên tắc sử dụng tập kiểm thử"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "3.10",
+      "word_number": "3.10",
+      "title": "Kết luận chương"
+    },
+    {
+      "level": "Heading 1",
+      "markdown_number": "CHƯƠNG 4",
+      "word_number": "CHƯƠNG 4",
+      "title": "PHƯƠNG PHÁP VÀ CÀI ĐẶT HỆ THỐNG"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "4.1",
+      "word_number": "4.1",
+      "title": "Kiến trúc tổng thể"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "4.2",
+      "word_number": "4.2",
+      "title": "Mô hình cơ sở B0: LFCC–LCNN"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "4.2.1",
+      "word_number": "4.2.1",
+      "title": "Kiến trúc"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "4.2.2",
+      "word_number": "4.2.2",
+      "title": "Lỗi LFCC phụ thuộc lô và cách khắc phục"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "4.2.3",
+      "word_number": "4.2.3",
+      "title": "Cấu hình huấn luyện"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "4.3",
+      "word_number": "4.3",
+      "title": "Mô hình chính: XLS-R kết hợp bộ phân loại nhị phân"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "4.3.1",
+      "word_number": "4.3.1",
+      "title": "Kiến trúc"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "4.3.2",
+      "word_number": "4.3.2",
+      "title": "Đóng băng và tinh chỉnh từng phần"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "4.3.3",
+      "word_number": "4.3.3",
+      "title": "Cấu hình huấn luyện"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "4.3.4",
+      "word_number": "4.3.4",
+      "title": "Quy trình chọn cấu hình X1"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "4.4",
+      "word_number": "4.4",
+      "title": "Các biến thể cho thí nghiệm bổ sung"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "4.4.1",
+      "word_number": "4.4.1",
+      "title": "X1R: huấn luyện trên âm thanh lọc thông thấp 7 kHz"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "4.4.2",
+      "word_number": "4.4.2",
+      "title": "Thí nghiệm gấp đôi dữ liệu huấn luyện (×2)"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "4.4.3",
+      "word_number": "4.4.3",
+      "title": "X1A: tăng cường khoảng lặng và nhiễu nền"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "4.5",
+      "word_number": "4.5",
+      "title": "Quy tắc huấn luyện và chọn mô hình chung"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "4.6",
+      "word_number": "4.6",
+      "title": "Huấn luyện có thể tiếp tục chính xác"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "4.7",
+      "word_number": "4.7",
+      "title": "Hạ tầng tính toán"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "4.8",
+      "word_number": "4.8",
+      "title": "Sổ đăng ký mô hình và cổng chấm tập kiểm thử"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "4.9",
+      "word_number": "4.9",
+      "title": "Kiểm thử và kiểm soát chất lượng"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "4.10",
+      "word_number": "4.10",
+      "title": "Kết luận chương"
+    },
+    {
+      "level": "Heading 1",
+      "markdown_number": "CHƯƠNG 5",
+      "word_number": "CHƯƠNG 5",
+      "title": "KẾT QUẢ VÀ PHÂN TÍCH"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "5.1",
+      "word_number": "5.1",
+      "title": "Thiết lập chung và cách đọc kết quả"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "5.2",
+      "word_number": "5.2",
+      "title": "Thí nghiệm sơ bộ với mô hình cơ sở"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.2.1",
+      "word_number": "5.2.1",
+      "title": "Chọn chính sách biên độ"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.2.2",
+      "word_number": "5.2.2",
+      "title": "Ảnh hưởng của lỗi LFCC phụ thuộc lô"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "5.3",
+      "word_number": "5.3",
+      "title": "Kết quả trên tập phát triển mở rộng"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.3.1",
+      "word_number": "5.3.1",
+      "title": "Mô hình cơ sở B0 v2"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.3.2",
+      "word_number": "5.3.2",
+      "title": "Chọn cấu hình X1"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.3.3",
+      "word_number": "5.3.3",
+      "title": "Kết quả ba hạt giống của các mô hình"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.3.4",
+      "word_number": "5.3.4",
+      "title": "Chi phí tính toán"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "5.4",
+      "word_number": "5.4",
+      "title": "Kết quả trên tập kiểm thử"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.4.1",
+      "word_number": "5.4.1",
+      "title": "Kết quả tổng hợp"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.4.2",
+      "word_number": "5.4.2",
+      "title": "Khoảng tin cậy theo người nói"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.4.3",
+      "word_number": "5.4.3",
+      "title": "So sánh ghép cặp theo người nói"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.4.4",
+      "word_number": "5.4.4",
+      "title": "Ngưỡng chọn trên dev khi áp dụng lên test"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.4.5",
+      "word_number": "5.4.5",
+      "title": "So sánh dev-full và test-full"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "5.5",
+      "word_number": "5.5",
+      "title": "Trả lời câu hỏi nghiên cứu"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "5.6",
+      "word_number": "5.6",
+      "title": "Ảnh hưởng của quy mô dữ liệu huấn luyện"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "5.7",
+      "word_number": "5.7",
+      "title": "Phân tích lỗi"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.7.1",
+      "word_number": "5.7.1",
+      "title": "Lỗi theo loại phát ngôn"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.7.2",
+      "word_number": "5.7.2",
+      "title": "Lỗi theo người nói"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.7.3",
+      "word_number": "5.7.3",
+      "title": "Độ ổn định giữa các hạt giống và mẫu khó"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.7.4",
+      "word_number": "5.7.4",
+      "title": "Lỗi theo đặc trưng âm thanh"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "5.8",
+      "word_number": "5.8",
+      "title": "Phân tích đường tắt"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.8.1",
+      "word_number": "5.8.1",
+      "title": "Đường tắt từ tần số lấy mẫu"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.8.2",
+      "word_number": "5.8.2",
+      "title": "Đường tắt từ khoảng lặng và nền nhiễu"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.8.3",
+      "word_number": "5.8.3",
+      "title": "Thử giảm phụ thuộc bằng tăng cường dữ liệu (X1A)"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.8.4",
+      "word_number": "5.8.4",
+      "title": "Tổng hợp về đường tắt"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "5.9",
+      "word_number": "5.9",
+      "title": "Kiểm tra tính hợp lệ khi EER thấp"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "5.10",
+      "word_number": "5.10",
+      "title": "Phép thử ngoài phân bố"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.10.1",
+      "word_number": "5.10.1",
+      "title": "Dữ liệu và cách chấm"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.10.2",
+      "word_number": "5.10.2",
+      "title": "Kết quả"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.10.3",
+      "word_number": "5.10.3",
+      "title": "Phân tích nhóm phát lại"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "5.10.4",
+      "word_number": "5.10.4",
+      "title": "Giới hạn"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "5.11",
+      "word_number": "5.11",
+      "title": "Thảo luận"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "5.12",
+      "word_number": "5.12",
+      "title": "Kết luận chương"
+    },
+    {
+      "level": "Heading 1",
+      "markdown_number": "CHƯƠNG 6",
+      "word_number": "CHƯƠNG 6",
+      "title": "CHƯƠNG TRÌNH MINH HỌA"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "6.1",
+      "word_number": "6.1",
+      "title": "Mục tiêu và yêu cầu"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "6.2",
+      "word_number": "6.2",
+      "title": "Kiến trúc chương trình"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "6.3",
+      "word_number": "6.3",
+      "title": "Chọn mô hình và nạp trọng số"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "6.4",
+      "word_number": "6.4",
+      "title": "Quy trình suy luận"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "6.5",
+      "word_number": "6.5",
+      "title": "Giao diện sử dụng"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "6.5.1",
+      "word_number": "6.5.1",
+      "title": "Giao diện web"
+    },
+    {
+      "level": "Heading 3",
+      "markdown_number": "6.5.2",
+      "word_number": "6.5.2",
+      "title": "Giao diện dòng lệnh"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "6.6",
+      "word_number": "6.6",
+      "title": "Kiểm tra tương đương và kiểm thử"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "6.7",
+      "word_number": "6.7",
+      "title": "Giới hạn"
+    },
+    {
+      "level": "Heading 2",
+      "markdown_number": "6.8",
+      "word_number": "6.8",
+      "title": "Kết luận chương"
+    }
+  ],
+  "equation_numbers": [
+    "2-1",
+    "2-2",
+    "2-3",
+    "2-4",
+    "2-5",
+    "2-6",
+    "2-7",
+    "2-8",
+    "2-9",
+    "2-10",
+    "2-11",
+    "2-12",
+    "4-1"
+  ],
+  "figure_captions": [
+    "Hình 3.1 Quy trình tiền xử lý âm thanh",
+    "Hình 4.1 Kiến trúc tổng thể của hệ thống",
+    "Hình 4.2 Kiến trúc mô hình XLS-R kết hợp bộ phân loại nhị phân",
+    "Hình 5.1 Diễn biến EER của B0 v2 theo epoch trên dev-full",
+    "Hình 5.2 EER của B0 v2 theo loại tấn công trên dev-full",
+    "Hình 5.3 Phổ dải cao trung bình theo nhóm trên dev-full",
+    "Hình 5.4 EER tổng theo bốn điều kiện can thiệp băng tần trên dev-full",
+    "Hình 6.1 Luồng xử lý của chương trình minh họa",
+    "Hình 6.2 Giao diện web khi chấm một tệp tiếng nói thật",
+    "Hình 6.3 Giao diện web với một tệp dài nhiều cửa sổ"
+  ],
+  "table_captions": [
+    "Bảng 1.1 Các cấu hình mô hình và ký hiệu",
+    "Bảng 3.1 So sánh bản phát hành công khai với số liệu trong bài báo VSASV",
+    "Bảng 3.2 Tần số lấy mẫu gốc và thời lượng theo loại phát ngôn (68 phân mảnh, 34.782 phát ngôn)",
+    "Bảng 3.3 Phân bổ người nói theo nhóm",
+    "Bảng 3.4 Quy mô ba tập chia theo người nói",
+    "Bảng 3.5 Danh sách 20.000 mẫu sau khử trùng",
+    "Bảng 3.6 Tập huấn luyện ×1 và ×2 theo loại phát ngôn",
+    "Bảng 3.7 Tập đánh giá mở rộng sau khử trùng",
+    "Bảng 3.8 Quy mô dữ liệu dạng sóng đóng gói",
+    "Bảng 4.1 Kiến trúc mô hình cơ sở B0",
+    "Bảng 4.2 Cấu hình huấn luyện B0 v2",
+    "Bảng 4.3 Số tham số được cập nhật theo số tầng mở",
+    "Bảng 4.4 Cấu hình huấn luyện XLS-R",
+    "Bảng 4.5 Tổng hợp các mô hình và biến thể",
+    "Bảng 5.1 So sánh ba chính sách biên độ trên tập phát triển cũ (thí nghiệm sơ bộ)",
+    "Bảng 5.2 EER của B0 v2 trên dev-full theo epoch",
+    "Bảng 5.3 EER của B0 v2 theo loại tấn công trên dev-full (mỗi nhóm dùng chung tập bonafide)",
+    "Bảng 5.4 Các cấu hình XLS-R thử với hạt giống 2026 trên dev-full",
+    "Bảng 5.5 Kết quả trên dev-full của các mô hình được đăng ký chấm test",
+    "Bảng 5.6 Chi phí XLS-R trên một GPU Tesla T4, lô 16",
+    "Bảng 5.7 Kết quả trên test-full (TB ± SD qua 3 hạt giống; ngưỡng cố định từ dev-full)",
+    "Bảng 5.8 Hiệu EER ghép cặp theo người nói trên test-full (điểm %; giá trị dương nghĩa là hệ thống thứ hai tốt hơn)",
+    "Bảng 5.9 Tỷ lệ lỗi theo loại phát ngôn trên test-full tại ngưỡng dev (TB ± SD qua 3 hạt giống)",
+    "Bảng 5.10 Đặc trưng âm thanh theo loại phát ngôn trên dev-full (trung vị)",
+    "Bảng 5.11 Công suất tương đối dải cao theo nhóm trên dev-full, trung vị [P25; P75] (dB)",
+    "Bảng 5.12 EER trên test-full theo điều kiện can thiệp băng tần (TB ± SD qua 3 hạt giống, chỉ mô tả)",
+    "Bảng 5.13 Kết quả phép can thiệp khoảng lặng và nền nhiễu trên 2.000 mẫu dev (hạt giống 2026)",
+    "Bảng 5.14 Kết quả X1A theo tiêu chí đăng ký trước (chỉ dev, 1 hạt giống)",
+    "Bảng 5.15 Tổng hợp mức phụ thuộc vào các đường tắt nghi ngờ",
+    "Bảng 5.16 Số tệp chấm đúng theo nhóm trong phép thử ngoài phân bố (ngưỡng dev-full của từng mô hình)",
+    "Bảng 5.17 Số tệp TTS bị phát hiện theo từng giọng (trên 10 tệp mỗi giọng)",
+    "Bảng 5.18 Đặc trưng phổ của tiếng nói phát lại và tiếng nói thật (trung vị, 16 kHz)",
+    "Bảng 6.1 Các thành phần của chương trình minh họa",
+    "Bảng 6.2 Các trường trong kết quả trả về",
+    "Bảng PL1.1 Kết quả 36 lượt chấm trên test-full",
+    "Bảng PL2.1 Các mô hình trong ba sổ đăng ký",
+    "Bảng PL3.1 Danh sách quyết định D001–D039",
+    "Bảng PL4.1 Cấu trúc thư mục chính của dự án"
+  ],
+  "numbering_restored": []
+}
